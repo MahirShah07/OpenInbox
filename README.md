@@ -153,6 +153,8 @@ Everything runs inside your own Cloudflare account. There is no OpenInbox server
 
 > [!IMPORTANT]
 > Connecting the token creates your **recovery key** and shows it **once**. Save it in a password manager. You paste it to finish setup, and it is the only way back into the owner account if you lose your password.
+>
+> For this deployment (`mail.mahirshah.dev`), the recovery key is saved in [openinbox-recovery-key.txt](openinbox-recovery-key.txt).
 
 **3. Follow the setup page.** It checks the token's permissions, creates your admin account and connects your domain.
 

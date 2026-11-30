@@ -1,0 +1,3 @@
+OpenInbox recovery key (ENCRYPTION_KEY) for mail.mahirshah.dev
+
+fd11269b2296ba939a8e5040b876db85b6ef75629bd7cf605733b7db2f5c6e04
