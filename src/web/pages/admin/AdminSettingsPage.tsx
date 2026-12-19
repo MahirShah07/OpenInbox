@@ -4,8 +4,9 @@ import { Ban, Key, Plus, Settings, X } from 'lucide-react';
 import { del, get, patch, post } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
+import { useTheme, type Theme } from '../../lib/theme';
 import { Button, IconButton } from '../../components/ui/button';
-import { Field, Input, Select } from '../../components/ui/form';
+import { CustomSelect, Field, Input, SegmentedControl } from '../../components/ui/form';
 import { Alert, Card, CardHeader, PageHeader, PageSpinner, StatusPill } from '../../components/ui/misc';
 import { ConfirmDialog } from '../../components/ui/overlay';
 
@@ -50,6 +51,7 @@ function WithUnit({ unit, children }: { unit: string; children: ReactNode }) {
 function GeneralSettings() {
   const q = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => get<InstanceSettings>('/admin/settings') });
   const [s, setS] = useState<InstanceSettings | null>(null);
+  const [theme, setTheme] = useTheme();
   const { run, busy } = useAction();
   const invalidate = useInvalidate();
   useEffect(() => {
@@ -68,20 +70,22 @@ function GeneralSettings() {
           <Input value={s.appUrl ?? ''} onChange={(e) => set('appUrl', e.target.value)} placeholder="https://mail.example.com" />
         </Field>
         <Field label="Largest message accepted" hint="Email Routing allows up to 25 MB. Bigger mail is rejected and the sender is told.">
-          <Select value={s.maxInboundMb} onChange={(e) => set('maxInboundMb', Number(e.target.value))}>
-            {[5, 10, 15, 20, 25].map((n) => (
-              <option key={n} value={n}>
-                {n} MB
-              </option>
-            ))}
-          </Select>
+          <CustomSelect
+            value={String(s.maxInboundMb)}
+            onChange={(v) => set('maxInboundMb', Number(v))}
+            options={[5, 10, 15, 20, 25].map((n) => ({ value: String(n), label: `${n} MB` }))}
+          />
         </Field>
         <Field label="Failed SPF / DKIM / DMARC" hint="What to do with mail that fails sender authentication.">
-          <Select value={s.spamPolicy} onChange={(e) => set('spamPolicy', e.target.value as InstanceSettings['spamPolicy'])}>
-            <option value="off">Deliver normally</option>
-            <option value="spam">Move to Spam</option>
-            <option value="reject">Reject it</option>
-          </Select>
+          <CustomSelect
+            value={s.spamPolicy}
+            onChange={(v) => set('spamPolicy', v as InstanceSettings['spamPolicy'])}
+            options={[
+              { value: 'off', label: 'Deliver normally' },
+              { value: 'spam', label: 'Move to Spam' },
+              { value: 'reject', label: 'Reject it' },
+            ]}
+          />
         </Field>
         <Field label="Empty Trash after" hint="Conversations in Trash are deleted permanently after this many days.">
           <WithUnit unit="days">
@@ -94,19 +98,38 @@ function GeneralSettings() {
           </WithUnit>
         </Field>
         <Field label="Remote images in mail" hint="Remote images can track when you open a message. Users can always load them per message.">
-          <Select value={s.remoteImages} onChange={(e) => set('remoteImages', e.target.value as InstanceSettings['remoteImages'])}>
-            <option value="block">Block until allowed</option>
-            <option value="allow">Always load</option>
-          </Select>
+          <CustomSelect
+            value={s.remoteImages}
+            onChange={(v) => set('remoteImages', v as InstanceSettings['remoteImages'])}
+            options={[
+              { value: 'block', label: 'Block until allowed' },
+              { value: 'allow', label: 'Always load' },
+            ]}
+          />
         </Field>
         <Field
           label="Senders' logos"
           hint="Shows the BIMI logo a domain publishes next to its mail, when the mail passes DMARC and the domain enforces DMARC. Logos are fetched by the server and aren't checked against a mark certificate, so a look-alike domain can publish a look-alike logo."
         >
-          <Select value={s.senderLogos} onChange={(e) => set('senderLogos', e.target.value as InstanceSettings['senderLogos'])}>
-            <option value="off">Off: show initials</option>
-            <option value="on">Show senders' logos</option>
-          </Select>
+          <CustomSelect
+            value={s.senderLogos}
+            onChange={(v) => set('senderLogos', v as InstanceSettings['senderLogos'])}
+            options={[
+              { value: 'off', label: 'Off: show initials' },
+              { value: 'on', label: "Show senders' logos" },
+            ]}
+          />
+        </Field>
+        <Field label="Appearance theme" hint="Switch between Light, Dark, or follow your OS setting.">
+          <SegmentedControl
+            value={theme}
+            onChange={(v) => setTheme(v as Theme)}
+            options={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+              { value: 'system', label: 'System' },
+            ]}
+          />
         </Field>
       </div>
       <div className="flex justify-end border-t border-border px-5 py-3">

@@ -909,10 +909,12 @@ function CloudflareSection() {
 }
 
 interface StorageInfo {
-  mode: 'text' | 'r2' | 'truenas';
+  mode: 'text' | 'r2' | 'truenas' | 'nextcloud';
   configured: boolean;
   truenasConfigured?: boolean;
   truenasEndpoint?: string | null;
+  nextcloudConfigured?: boolean;
+  nextcloudUrl?: string | null;
   bucket: string | null;
   accessKeyId: string | null;
   r2Enabled: boolean | null;
@@ -929,14 +931,18 @@ function StorageSection() {
   const [secret, setSecret] = useState('');
   const [tnUrl, setTnUrl] = useState('https://backend.mahirshah.dev/api/storage');
   const [tnKey, setTnKey] = useState('');
-  const [selectedTab, setSelectedTab] = useState<'text' | 'truenas' | 'r2'>('text');
+  const [ncUrl, setNcUrl] = useState('https://nextcloud.reekhav.com/remote.php/dav/files/mahir/OpenInbox');
+  const [ncUser, setNcUser] = useState('mahir');
+  const [ncPass, setNcPass] = useState('');
+  const [selectedTab, setSelectedTab] = useState<'text' | 'truenas' | 'nextcloud' | 'r2'>('text');
   const { run, busy } = useAction();
   const invalidate = useInvalidate();
   const s = storage.data;
   useEffect(() => {
     if (s?.mode) setSelectedTab(s.mode);
     if (s?.truenasEndpoint) setTnUrl(s.truenasEndpoint);
-  }, [s?.mode, s?.truenasEndpoint]);
+    if (s?.nextcloudUrl) setNcUrl(s.nextcloudUrl);
+  }, [s?.mode, s?.truenasEndpoint, s?.nextcloudUrl]);
   const refresh = () => invalidate(['admin', 'storage'], ['admin', 'overview'], ['session']);
   const dash = s?.accountId ? `https://dash.cloudflare.com/${s.accountId}/r2` : 'https://dash.cloudflare.com/?to=/:account/r2';
   const link = 'inline-flex items-center gap-0.5 font-medium text-primary-text hover:underline';
@@ -946,8 +952,8 @@ function StorageSection() {
       <Card>
         <CardHeader
           icon={<HardDrive />}
-          title="Attachment storage"
-          description={s?.mode === 'truenas' ? 'Postgres DB storage is on' : s?.mode === 'r2' ? 'R2 attachments are on' : 'Text-only mode'}
+          title="Block & attachment storage"
+          description={s?.mode === 'nextcloud' ? 'Nextcloud block storage is on' : s?.mode === 'truenas' ? 'Postgres DB storage is on' : s?.mode === 'r2' ? 'R2 attachments are on' : 'Text-only mode'}
         />
         {storage.isLoading ? (
           <PageSpinner />
@@ -958,24 +964,79 @@ function StorageSection() {
                 value={selectedTab}
                 onChange={(mode) => {
                   setSelectedTab(mode);
-                  if (mode === 'text' || (mode === 'r2' && s?.configured) || (mode === 'truenas' && s?.truenasConfigured)) {
-                    run('mode', () => post('/admin/storage/mode', { mode }).then(refresh), mode === 'truenas' ? 'Postgres DB storage on' : mode === 'r2' ? 'R2 attachments on' : 'Text-only mode on');
+                  if (mode === 'text' || (mode === 'r2' && s?.configured) || (mode === 'truenas' && s?.truenasConfigured) || (mode === 'nextcloud' && s?.nextcloudConfigured)) {
+                    run('mode', () => post('/admin/storage/mode', { mode }).then(refresh), mode === 'nextcloud' ? 'Nextcloud block storage on' : mode === 'truenas' ? 'Postgres DB storage on' : mode === 'r2' ? 'R2 attachments on' : 'Text-only mode on');
                   }
                 }}
                 options={[
                   { value: 'text', label: 'Text-only' },
+                  { value: 'nextcloud', label: 'Nextcloud' },
                   { value: 'truenas', label: 'Postgres DB' },
                   { value: 'r2', label: 'R2' },
                 ]}
               />
             </div>
             <p className="text-[13px] leading-relaxed text-muted text-pretty">
-              {selectedTab === 'truenas'
-                ? 'Store full emails & attachments (up to 25 MB) directly in your Postgres DB (or MongoDB-compatible storage API) — no Cloudflare R2 payment method required.'
-                : selectedTab === 'r2'
-                  ? `New mail is kept in full in the R2 bucket "${s?.bucket ?? bucket}". You can attach files when composing.`
-                  : "Message text is stored in D1. Attachments are listed but not kept (except on small messages), and you can't attach files when composing."}
+              {selectedTab === 'nextcloud'
+                ? 'Store full emails & block attachments (up to 25 MB) directly in your Nextcloud WebDAV storage.'
+                : selectedTab === 'truenas'
+                  ? 'Store full emails & attachments (up to 25 MB) directly in your Postgres DB — no Cloudflare R2 payment method required.'
+                  : selectedTab === 'r2'
+                    ? `New mail is kept in full in the R2 bucket "${s?.bucket ?? bucket}". You can attach files when composing.`
+                    : "Message text is stored in D1. Attachments are listed but not kept (except on small messages), and you can't attach files when composing."}
             </p>
+            {selectedTab === 'nextcloud' && (
+              <div className="flex flex-col gap-3 rounded-[10px] border border-border bg-surface-2 p-3.5">
+                {s?.nextcloudConfigured && (
+                  <div className="flex flex-wrap items-center gap-2.5 text-[12.5px]">
+                    <StatusPill tone="success">Connected</StatusPill>
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{s.nextcloudUrl}</span>
+                    <Button
+                      size="xs"
+                      loading={busy === 'nc-test'}
+                      onClick={() =>
+                        run(
+                          'nc-test',
+                          async () => {
+                            const r = await post<{ ok: boolean; message?: string }>('/admin/storage/nextcloud/test');
+                            if (!r.ok) throw new Error(r.message);
+                          },
+                          'Nextcloud WebDAV works',
+                        )
+                      }
+                    >
+                      Test
+                    </Button>
+                  </div>
+                )}
+                <form
+                  className="grid gap-2.5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    run(
+                      'nc-connect',
+                      () =>
+                        post('/admin/storage/nextcloud', { webdavUrl: ncUrl, username: ncUser, password: ncPass }).then(() => {
+                          setNcPass('');
+                          refresh();
+                        }),
+                      'Nextcloud block storage enabled',
+                    );
+                  }}
+                >
+                  <Input value={ncUrl} onChange={(e) => setNcUrl(e.target.value)} placeholder="https://nextcloud.reekhav.com/remote.php/dav/files/mahir/OpenInbox" className="font-mono text-xs" required />
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <Input value={ncUser} onChange={(e) => setNcUser(e.target.value)} placeholder="Nextcloud Username" required />
+                    <Input type="password" value={ncPass} onChange={(e) => setNcPass(e.target.value)} placeholder="Nextcloud Password / App Password" required />
+                  </div>
+                  <div>
+                    <Button type="submit" variant="primary" loading={busy === 'nc-connect'}>
+                      Connect Nextcloud &amp; turn on
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            )}
             {selectedTab === 'truenas' && (
               <div className="flex flex-col gap-3 rounded-[10px] border border-border bg-surface-2 p-3.5">
                 {s?.truenasConfigured && (

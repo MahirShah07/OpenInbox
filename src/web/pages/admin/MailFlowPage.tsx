@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CircleCheck, CircleX, Cloud, OctagonAlert, RefreshCw, RotateCw, Search, TriangleAlert, Waypoints } from 'lucide-react';
-import { get, post } from '../../lib/api';
+import { CircleCheck, CircleX, Cloud, OctagonAlert, RefreshCw, RotateCw, Search, Trash2, TriangleAlert, Waypoints } from 'lucide-react';
+import { del, get, post } from '../../lib/api';
 import { bytes, fullDate, timeAgo } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
 import { cn } from '../../lib/utils';
@@ -233,6 +233,29 @@ function Failures({ data, loading }: { data?: Failure[]; loading: boolean }) {
     );
   return (
     <Card className="overflow-hidden">
+      <div className="flex items-center justify-between border-b border-border bg-surface-2 px-5 py-2.5 text-xs">
+        <span className="font-medium text-muted">
+          {data.length} {data.length === 1 ? 'problem' : 'problems'}
+        </span>
+        <Button
+          size="xs"
+          variant="ghost"
+          icon={<Trash2 />}
+          loading={busy === 'clear-all'}
+          onClick={() =>
+            run(
+              'clear-all',
+              async () => {
+                await del('/admin/failures');
+                await invalidate(['admin', 'failures'], ['admin', 'overview']);
+              },
+              'All problems cleared',
+            )
+          }
+        >
+          Clear all
+        </Button>
+      </div>
       {data.map((f) => (
         <div key={f.id} className="flex flex-wrap items-start gap-3 border-b border-border px-5 py-3.5 last:border-b-0">
           <span className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-[7px]', f.kind === 'failed' ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning')}>
@@ -250,26 +273,46 @@ function Failures({ data, loading }: { data?: Failure[]; loading: boolean }) {
               </div>
             )}
           </div>
-          {f.kind === 'failed' && (
+          <div className="flex items-center gap-2">
+            {f.kind === 'failed' && (
+              <Button
+                size="xs"
+                icon={<RotateCw />}
+                loading={busy === String(f.id)}
+                onClick={() =>
+                  run(
+                    String(f.id),
+                    async () => {
+                      const r = await post<{ status: string; error?: string }>(`/admin/failures/${f.id}/retry`);
+                      await invalidate(['admin', 'failures'], ['admin', 'overview']);
+                      if (r.status !== 'sent') throw new Error(r.error ?? 'Still failing.');
+                    },
+                    'Sent',
+                  )
+                }
+              >
+                Retry now
+              </Button>
+            )}
             <Button
               size="xs"
-              icon={<RotateCw />}
-              loading={busy === String(f.id)}
+              variant="ghost"
+              icon={<Trash2 />}
+              loading={busy === `rm-${f.id}`}
               onClick={() =>
                 run(
-                  String(f.id),
+                  `rm-${f.id}`,
                   async () => {
-                    const r = await post<{ status: string; error?: string }>(`/admin/failures/${f.id}/retry`);
+                    await del(`/admin/failures/${f.id}`);
                     await invalidate(['admin', 'failures'], ['admin', 'overview']);
-                    if (r.status !== 'sent') throw new Error(r.error ?? 'Still failing.');
                   },
-                  'Sent',
+                  'Problem removed',
                 )
               }
             >
-              Retry now
+              Remove
             </Button>
-          )}
+          </div>
         </div>
       ))}
     </Card>

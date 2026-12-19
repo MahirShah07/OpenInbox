@@ -5,6 +5,7 @@ import type { Env } from '../env';
 import type { AppSettings } from '../db/settings';
 import { decryptJson } from '../lib/crypto';
 import { D1BlobStore } from './d1';
+import { NextcloudBlobStore, type NextcloudStorageConfig } from './nextcloud';
 import { R2S3Store, type R2Config } from './r2';
 import { TrueNasBlobStore, type TrueNasDbConfig } from './truenas';
 
@@ -19,6 +20,17 @@ export interface BlobStore {
 
 const r2Cache = new Map<string, R2S3Store>();
 const truenasCache = new Map<string, TrueNasBlobStore>();
+const nextcloudCache = new Map<string, NextcloudBlobStore>();
+
+export async function nextcloudStore(env: Env, settings: AppSettings): Promise<NextcloudBlobStore | null> {
+  if (!settings.nextcloudEnc) return null;
+  let store = nextcloudCache.get(settings.nextcloudEnc);
+  if (!store) {
+    store = new NextcloudBlobStore(await decryptJson<NextcloudStorageConfig>(env, settings.nextcloudEnc));
+    nextcloudCache.set(settings.nextcloudEnc, store);
+  }
+  return store;
+}
 
 export async function r2Store(env: Env, settings: AppSettings): Promise<R2S3Store | null> {
   if (!settings.r2Enc) return null;
@@ -42,6 +54,10 @@ export async function truenasStore(env: Env, settings: AppSettings): Promise<Tru
 
 // The store new data is written to.
 export async function activeStore(env: Env, settings: AppSettings): Promise<BlobStore> {
+  if (settings.storageMode === 'nextcloud') {
+    const nc = await nextcloudStore(env, settings);
+    if (nc) return nc;
+  }
   if (settings.storageMode === 'truenas') {
     const tn = await truenasStore(env, settings);
     if (tn) return tn;
@@ -56,11 +72,12 @@ export async function activeStore(env: Env, settings: AppSettings): Promise<Blob
 // The store an existing object lives in (messages remember where their raw .eml went).
 export async function storeFor(env: Env, settings: AppSettings, kind: 'd1' | 'r2'): Promise<BlobStore | null> {
   if (kind === 'r2') {
-    if (settings.storageMode === 'truenas') return (await truenasStore(env, settings)) ?? r2Store(env, settings);
-    return (await r2Store(env, settings)) ?? truenasStore(env, settings);
+    if (settings.storageMode === 'nextcloud') return (await nextcloudStore(env, settings)) ?? (await truenasStore(env, settings)) ?? r2Store(env, settings);
+    if (settings.storageMode === 'truenas') return (await truenasStore(env, settings)) ?? (await nextcloudStore(env, settings)) ?? r2Store(env, settings);
+    return (await r2Store(env, settings)) ?? (await nextcloudStore(env, settings)) ?? truenasStore(env, settings);
   }
   return new D1BlobStore(env.DB);
 }
 
-export { D1BlobStore, R2S3Store, TrueNasBlobStore };
-export type { R2Config, TrueNasDbConfig };
+export { D1BlobStore, NextcloudBlobStore, R2S3Store, TrueNasBlobStore };
+export type { NextcloudStorageConfig, R2Config, TrueNasDbConfig };

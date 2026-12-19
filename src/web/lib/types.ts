@@ -10,7 +10,7 @@ export interface Session {
   setupComplete: boolean;
   instanceName: string;
   version: string;
-  storageMode: 'text' | 'r2' | 'truenas';
+  storageMode: 'text' | 'r2' | 'truenas' | 'nextcloud';
   remoteImages: 'block' | 'allow';
   user: (SessionUser & { mfaPending: boolean }) | null;
 }
@@ -256,8 +256,8 @@ export interface Overview {
   checklist: { id: string; label: string; done: boolean; href: string; optional?: boolean }[];
   activity: { id: number; action: string; target: string | null; at: number; by: string | null }[];
   recentInbound: { id: number; at: number; from: string; to: string; subject: string; status: string }[];
-  storageMode: 'text' | 'r2' | 'truenas';
-  storage: { d1Bytes: number | null; d1Limit: number; messages: number; rawBytesInD1: number; mode: 'text' | 'r2' | 'truenas'; r2Connected: boolean; daysUntilFull: number | null };
+  storageMode: 'text' | 'r2' | 'truenas' | 'nextcloud';
+  storage: { d1Bytes: number | null; d1Limit: number; messages: number; rawBytesInD1: number; mode: 'text' | 'r2' | 'truenas' | 'nextcloud'; r2Connected: boolean; daysUntilFull: number | null };
   update: { current: string; latest: string | null; available: boolean; url: string | null; notes: string | null };
 }
 

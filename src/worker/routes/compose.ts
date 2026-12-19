@@ -9,7 +9,7 @@ import { assertMailbox } from '../auth/access';
 import { currentUser } from '../auth/middleware';
 import { badRequest, HttpError, notFound } from '../lib/errors';
 import { cancelScheduled, deleteDraft, retryMessage, saveDraft, sendDraft } from '../services/send';
-import { r2Store, truenasStore } from '../storage';
+import { nextcloudStore, r2Store, truenasStore } from '../storage';
 
 export const compose = new Hono<AppBindings>();
 
@@ -52,7 +52,14 @@ compose.post('/messages/:id/cancel-schedule', async (c) => {
 compose.post('/uploads', async (c) => {
   const user = currentUser(c);
   const settings = await loadSettings(c.env.DB);
-  const store = settings.storageMode === 'truenas' ? await truenasStore(c.env, settings) : settings.storageMode === 'r2' ? await r2Store(c.env, settings) : null;
+  const store =
+    settings.storageMode === 'nextcloud'
+      ? await nextcloudStore(c.env, settings)
+      : settings.storageMode === 'truenas'
+        ? await truenasStore(c.env, settings)
+        : settings.storageMode === 'r2'
+          ? await r2Store(c.env, settings)
+          : null;
   if (!store) throw new HttpError(409, 'attachments_disabled', 'Attachments are off. An admin can enable them in Admin > Integrations > Attachments.');
   const length = Number(c.req.header('content-length') ?? 0);
   if (length > MAX_UPLOAD) throw badRequest('Files can be at most 20 MB.');

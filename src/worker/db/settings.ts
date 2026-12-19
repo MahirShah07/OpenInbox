@@ -13,9 +13,10 @@ export interface AppSettings {
   cfWorkersSubdomain: string | null;
   cfD1Id: string | null;
   cfTokenEnc: string | null; // a token pasted in the UI, encrypted (used when the secret is unset)
-  storageMode: 'text' | 'r2' | 'truenas';
+  storageMode: 'text' | 'r2' | 'truenas' | 'nextcloud';
   r2Enc: string | null; // encrypted {accountId, bucket, accessKeyId, secretAccessKey}
   truenasDbEnc: string | null; // encrypted {endpointUrl, apiKey}
+  nextcloudEnc: string | null; // encrypted {webdavUrl, username, password}
   maxInboundMb: number;
   trashRetentionDays: number;
   spamRetentionDays: number;
@@ -39,6 +40,7 @@ const KEYS: Record<keyof AppSettings, string> = {
   storageMode: 'storage.mode',
   r2Enc: 'storage.r2',
   truenasDbEnc: 'storage.truenas_db',
+  nextcloudEnc: 'storage.nextcloud',
   maxInboundMb: 'mail.max_inbound_mb',
   trashRetentionDays: 'mail.trash_retention_days',
   spamRetentionDays: 'mail.spam_retention_days',
@@ -64,6 +66,7 @@ const DEFAULTS: AppSettings = {
   storageMode: 'text',
   r2Enc: null,
   truenasDbEnc: null,
+  nextcloudEnc: null,
   maxInboundMb: DEFAULT_SETTINGS.maxInboundMb,
   trashRetentionDays: DEFAULT_SETTINGS.trashRetentionDays,
   spamRetentionDays: DEFAULT_SETTINGS.spamRetentionDays,

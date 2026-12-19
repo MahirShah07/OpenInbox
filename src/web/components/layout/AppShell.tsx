@@ -98,6 +98,16 @@ export function AppShell() {
           <span className="flex-1 text-left">Jump to…</span>
           <Kbd>{isMac ? '⌘K' : 'Ctrl K'}</Kbd>
         </button>
+        <button
+          type="button"
+          onClick={() => setTheme(theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark')}
+          title={`Theme: ${theme} (click to switch)`}
+          aria-label={`Theme: ${theme}`}
+          className="flex h-[30px] items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-[12px] font-medium text-muted capitalize transition-colors hover:border-border-strong hover:text-fg"
+        >
+          {theme === 'light' ? <Sun className="h-3.5 w-3.5" /> : theme === 'dark' ? <Moon className="h-3.5 w-3.5" /> : <Monitor className="h-3.5 w-3.5" />}
+          <span className="hidden md:inline">{theme}</span>
+        </button>
         <Menu
           className="w-[264px]"
           trigger={({ onClick, open }) => (

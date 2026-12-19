@@ -80,6 +80,7 @@ import { forwardDestinations } from '../services/forwarding';
 import { Cloudflare, cfFromEnv, DEFAULT_CF_API } from '../cloudflare/client';
 import { checkPermissions, listZones, verifyToken, zoneAccess } from '../cloudflare/token';
 import { createDestination, deleteDestination, disableRule, ensureAddressRule, listDestinations, listRules, removeAddressRule } from '../cloudflare/email-routing';
+import { NextcloudBlobStore, type NextcloudStorageConfig } from '../storage/nextcloud';
 import { R2S3Store, type R2Config } from '../storage/r2';
 import { TrueNasBlobStore, type TrueNasDbConfig } from '../storage/truenas';
 import { detectWorker } from '../cloudflare/workers';
@@ -484,6 +485,15 @@ async function r2Info(c: { env: AppBindings['Bindings'] }, settings: AppSettings
       truenasEndpoint = null;
     }
   }
+  let nextcloudUrl: string | null = null;
+  if (settings.nextcloudEnc) {
+    try {
+      const nc = JSON.parse(await decrypt(c.env, settings.nextcloudEnc)) as NextcloudStorageConfig;
+      nextcloudUrl = nc.webdavUrl;
+    } catch {
+      nextcloudUrl = null;
+    }
+  }
   return {
     mode: settings.storageMode,
     configured: !!config,
@@ -491,6 +501,8 @@ async function r2Info(c: { env: AppBindings['Bindings'] }, settings: AppSettings
     accessKeyId: config?.accessKeyId ? `${config.accessKeyId.slice(0, 6)}…` : null,
     truenasConfigured: !!truenasEndpoint,
     truenasEndpoint,
+    nextcloudConfigured: !!nextcloudUrl,
+    nextcloudUrl,
   };
 }
 
@@ -633,12 +645,42 @@ admin.post('/storage/truenas/test', async (c) => {
   }
 });
 
+admin.post('/storage/nextcloud', async (c) => {
+  const bodyJson = (await c.req.json()) as { webdavUrl?: string; username?: string; password?: string };
+  const webdavUrl = (bodyJson.webdavUrl || '').trim();
+  const username = (bodyJson.username || '').trim();
+  const password = bodyJson.password || '';
+  if (!webdavUrl || !username || !password) throw badRequest('Enter Nextcloud WebDAV URL, username, and password.');
+  const config: NextcloudStorageConfig = { webdavUrl, username, password };
+  try {
+    await new NextcloudBlobStore(config).selfTest();
+  } catch (e) {
+    throw new HttpError(400, 'nextcloud_test_failed', `Nextcloud WebDAV test failed: ${errorMessage(e)}`);
+  }
+  await saveSettings(c.env.DB, { nextcloudEnc: await encryptJson(c.env, config), storageMode: 'nextcloud' });
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'storage.nextcloud_enabled', target: webdavUrl, ip: clientIp(c) });
+  return c.json({ ok: true });
+});
+
+admin.post('/storage/nextcloud/test', async (c) => {
+  const settings = await settingsOf(c);
+  if (!settings.nextcloudEnc) throw conflict('Nextcloud block storage is not configured.');
+  try {
+    const cfg = JSON.parse(await decrypt(c.env, settings.nextcloudEnc)) as NextcloudStorageConfig;
+    await new NextcloudBlobStore(cfg).selfTest();
+    return c.json({ ok: true });
+  } catch (e) {
+    return c.json({ ok: false, message: errorMessage(e) });
+  }
+});
+
 admin.post('/storage/mode', async (c) => {
   const { mode } = (await c.req.json()) as { mode?: string };
-  if (mode !== 'text' && mode !== 'r2' && mode !== 'truenas') throw badRequest('Unknown mode.');
+  if (mode !== 'text' && mode !== 'r2' && mode !== 'truenas' && mode !== 'nextcloud') throw badRequest('Unknown mode.');
   const settings = await settingsOf(c);
   if (mode === 'r2' && !settings.r2Enc) throw conflict('Connect R2 first.');
-  if (mode === 'truenas' && !settings.truenasDbEnc) throw conflict('Connect TrueNAS DB first.');
+  if (mode === 'truenas' && !settings.truenasDbEnc) throw conflict('Connect Postgres DB first.');
+  if (mode === 'nextcloud' && !settings.nextcloudEnc) throw conflict('Connect Nextcloud first.');
   await saveSettings(c.env.DB, { storageMode: mode });
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'storage.mode', target: mode, ip: clientIp(c) });
   return c.json({ ok: true });
@@ -755,6 +797,19 @@ admin.get('/failures', async (c) => {
 });
 
 admin.post('/failures/:id/retry', async (c) => c.json(await retryMessage(c.env, null, intParam(c, 'id'))));
+
+admin.delete('/failures/:id', async (c) => {
+  const id = intParam(c, 'id');
+  await run(c.env.DB, "DELETE FROM messages WHERE id = ? AND status IN ('failed', 'unparsed')", id);
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'failure.removed', target: String(id), ip: clientIp(c) });
+  return c.json({ ok: true });
+});
+
+admin.delete('/failures', async (c) => {
+  await run(c.env.DB, "DELETE FROM messages WHERE status IN ('failed', 'unparsed')");
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'failure.cleared', target: 'all', ip: clientIp(c) });
+  return c.json({ ok: true });
+});
 
 admin.get('/suppressions', async (c) => c.json(await listSuppressions(c.env.DB)));
 admin.delete('/suppressions/:address', async (c) => {
