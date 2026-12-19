@@ -17,6 +17,7 @@ export interface Microsoft365Config {
   defaultSender: string;
   secretExpiry?: string; // ISO date YYYY-MM-DD for in-app rotation reminder
   automationApiUrl?: string; // Optional local bridge URL for Exchange Online alias/mailbox auto-creation
+  automationApiKey?: string;
 }
 
 interface TokenResponse {
@@ -97,7 +98,10 @@ export class Microsoft365Adapter implements ProviderAdapter {
     try {
       await fetch(`${this.config.automationApiUrl.replace(/\/$/, '')}/api/mailbox/ensure-alias`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.config.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}`,
+        },
         body: JSON.stringify({ address, displayName, mailbox: this.config.defaultSender }),
       });
     } catch {
