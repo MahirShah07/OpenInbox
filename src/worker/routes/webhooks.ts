@@ -39,7 +39,7 @@ webhooks.post('/inbound', async (c) => {
     async reply() {},
   } as unknown as ForwardableEmailMessage;
 
-  await handleEmail(msg, c.env, c.executionCtx);
+  await handleEmail(msg, c.env, c.executionCtx as unknown as ExecutionContext);
   if (rejectedReason) return c.json({ ok: false, rejected: rejectedReason }, 422);
   return c.json({ ok: true });
 });
