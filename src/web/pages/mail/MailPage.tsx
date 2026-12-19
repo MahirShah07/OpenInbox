@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams, Routes, Route } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Inbox } from 'lucide-react';
+import { Inbox, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { api, errorText, post } from '../../lib/api';
 import { fullDate } from '../../lib/format';
 import { cn } from '../../lib/utils';
@@ -73,7 +73,60 @@ function MailApp() {
   const { data: matchCount } = useViewCount(mailboxParam, view, wholeViewPossible && (pageAllSelected || allMatching));
   const [focusIndex, setFocusIndex] = useState(0);
   const [drawer, setDrawer] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem('oi.mail.sidebarW')) || 256);
+  const [listWidth, setListWidth] = useState(() => Number(localStorage.getItem('oi.mail.listW')) || 360);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('oi.mail.sidebarCol') === '1');
+  const [listCollapsed, setListCollapsed] = useState(() => localStorage.getItem('oi.mail.listCol') === '1');
+  const [isDesktop, setIsDesktop] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 768 : true));
   const [composers, setComposers] = useState<ComposeState[]>([]);
+
+  useEffect(() => {
+    const onResize = () => setIsDesktop(window.innerWidth >= 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const startResize = (which: 'sidebar' | 'list', e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = which === 'sidebar' ? sidebarWidth : listWidth;
+    const min = which === 'sidebar' ? 180 : 240;
+    const max = which === 'sidebar' ? 420 : 620;
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.min(max, Math.max(min, startW + (ev.clientX - startX)));
+      if (which === 'sidebar') {
+        setSidebarWidth(next);
+        localStorage.setItem('oi.mail.sidebarW', String(next));
+      } else {
+        setListWidth(next);
+        localStorage.setItem('oi.mail.listW', String(next));
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+    };
+    document.body.style.cursor = 'col-resize';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((v) => {
+      const next = !v;
+      localStorage.setItem('oi.mail.sidebarCol', next ? '1' : '0');
+      return next;
+    });
+  };
+
+  const toggleList = () => {
+    setListCollapsed((v) => {
+      const next = !v;
+      localStorage.setItem('oi.mail.listCol', next ? '1' : '0');
+      return next;
+    });
+  };
   const [replyRequest, setReplyRequest] = useState<{ kind: 'reply' | 'replyAll' | 'forward'; nonce: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const pending = useRef(new Map<number, ReturnType<typeof setTimeout>>());
@@ -401,39 +454,107 @@ function MailApp() {
 
   return (
     <div className="flex h-full min-h-0">
-      {/* Sidebar: drawer on mobile */}
+      {/* Sidebar: drawer on mobile, resizable + collapsible on desktop */}
       <div className={cn('fixed inset-0 z-30 bg-scrim md:hidden', drawer ? 'block animate-fade-in' : 'hidden')} onClick={() => setDrawer(false)} />
-      <aside
-        className={cn(
-          'fixed inset-y-0 left-0 z-40 w-[304px] bg-bg shadow-pop transition-transform md:static md:z-auto md:w-64 md:translate-x-0 md:border-r md:border-border md:shadow-none',
-          drawer ? 'translate-x-0' : '-translate-x-full',
-        )}
-      >
-        <MailSidebar mailboxes={mailboxes} current={mailboxParam} view={view} onCompose={() => { setDrawer(false); openCompose(); }} onNavigate={() => setDrawer(false)} onClose={() => setDrawer(false)} />
-      </aside>
-      <section className={cn('relative min-h-0 w-full flex-col border-border md:flex md:w-[380px] md:shrink-0 md:border-r lg:w-[400px]', threadId ? 'hidden' : 'flex')}>
-        <ThreadList
-          mailbox={mailboxParam}
-          view={view}
-          query={query}
-          mailboxes={mailboxes}
-          activeId={threadId}
-          focusIndex={focusIndex}
-          setFocusIndex={setFocusIndex}
-          selected={selected}
-          setSelected={setSelected}
-          allMatching={allMatching}
-          setAllMatching={setAllMatching}
-          matchCount={matchCount ?? null}
-          progress={progress}
-          onBulk={bulkAction}
-          onOpen={openThread}
-          onSearch={onSearch}
-          onMenu={() => setDrawer(true)}
-          onCompose={() => openCompose()}
-          searchRef={searchRef}
+      {(!isDesktop || !sidebarCollapsed) && (
+        <aside
+          style={isDesktop ? { width: sidebarWidth } : undefined}
+          className={cn(
+            'fixed inset-y-0 left-0 z-40 w-[304px] shrink-0 bg-bg shadow-pop transition-transform md:static md:z-auto md:translate-x-0 md:border-r md:border-border md:shadow-none relative',
+            drawer ? 'translate-x-0' : '-translate-x-full',
+          )}
+        >
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            className="hidden md:flex absolute top-2.5 right-2 z-20 h-6 w-6 items-center justify-center rounded-md border border-border bg-surface text-faint hover:text-fg"
+          >
+            <PanelLeftClose className="h-3.5 w-3.5" />
+          </button>
+          <MailSidebar mailboxes={mailboxes} current={mailboxParam} view={view} onCompose={() => { setDrawer(false); openCompose(); }} onNavigate={() => setDrawer(false)} onClose={() => setDrawer(false)} />
+        </aside>
+      )}
+      {isDesktop && sidebarCollapsed && (
+        <div className="hidden md:flex shrink-0 flex-col items-center border-r border-border bg-bg px-1 py-2.5">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title="Expand sidebar"
+            aria-label="Expand sidebar"
+            className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-muted hover:text-fg"
+          >
+            <PanelLeftOpen className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      {isDesktop && !sidebarCollapsed && (
+        <div
+          onMouseDown={(e) => startResize('sidebar', e)}
+          onDoubleClick={() => { setSidebarWidth(256); localStorage.setItem('oi.mail.sidebarW', '256'); }}
+          title="Drag to resize sidebar (double-click to reset)"
+          className="hidden md:block w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/40 active:bg-primary"
         />
-      </section>
+      )}
+      {(!isDesktop || !listCollapsed) && (
+        <section
+          style={isDesktop ? { width: listWidth } : undefined}
+          className={cn('relative min-h-0 w-full flex-col border-border md:flex md:shrink-0 md:border-r', threadId ? 'hidden' : 'flex')}
+        >
+          <button
+            type="button"
+            onClick={toggleList}
+            title="Collapse message list"
+            aria-label="Collapse message list"
+            className="hidden md:flex absolute top-2 right-2 z-20 h-6 w-6 items-center justify-center rounded-md border border-border bg-surface text-faint hover:text-fg"
+          >
+            <PanelLeftClose className="h-3.5 w-3.5" />
+          </button>
+          <ThreadList
+            mailbox={mailboxParam}
+            view={view}
+            query={query}
+            mailboxes={mailboxes}
+            activeId={threadId}
+            focusIndex={focusIndex}
+            setFocusIndex={setFocusIndex}
+            selected={selected}
+            setSelected={setSelected}
+            allMatching={allMatching}
+            setAllMatching={setAllMatching}
+            matchCount={matchCount ?? null}
+            progress={progress}
+            onBulk={bulkAction}
+            onOpen={openThread}
+            onSearch={onSearch}
+            onMenu={() => setDrawer(true)}
+            onCompose={() => openCompose()}
+            searchRef={searchRef}
+          />
+        </section>
+      )}
+      {isDesktop && listCollapsed && (
+        <div className="hidden md:flex shrink-0 flex-col items-center border-r border-border bg-bg px-1 py-2.5">
+          <button
+            type="button"
+            onClick={toggleList}
+            title="Expand message list"
+            aria-label="Expand message list"
+            className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-muted hover:text-fg"
+          >
+            <PanelLeftOpen className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      {isDesktop && !listCollapsed && (
+        <div
+          onMouseDown={(e) => startResize('list', e)}
+          onDoubleClick={() => { setListWidth(360); localStorage.setItem('oi.mail.listW', '360'); }}
+          title="Drag to resize message list (double-click to reset)"
+          className="hidden md:block w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-primary/40 active:bg-primary"
+        />
+      )}
       <section className={cn('min-h-0 min-w-0 flex-1', threadId ? 'block' : 'hidden md:block')}>
         {threadId ? (
           <ThreadView
