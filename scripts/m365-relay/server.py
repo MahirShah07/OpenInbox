@@ -501,6 +501,12 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
             if not addr or not forward_to:
                 return self._send_json(400, {"error": "address and forwardTo required"})
             try:
+                fwd_domain = forward_to.split("@", 1)[1] if "@" in forward_to else ""
+                if fwd_domain:
+                    try:
+                        exo_invoke("Set-AcceptedDomain", {"Identity": fwd_domain, "DomainType": "InternalRelay"})
+                    except Exception:
+                        pass
                 res = exo_invoke(
                     "Set-Mailbox",
                     {
