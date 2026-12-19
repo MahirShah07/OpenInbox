@@ -170,7 +170,6 @@ export function AddressInput({
       </div>
     </div>
   );
-  );
 }
 
 // One of a few options, as selectable cards with a radio dot.
