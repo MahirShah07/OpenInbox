@@ -460,20 +460,11 @@ function MailApp() {
         <aside
           style={isDesktop ? { width: sidebarWidth } : undefined}
           className={cn(
-            'fixed inset-y-0 left-0 z-40 w-[304px] shrink-0 bg-bg shadow-pop transition-transform md:static md:z-auto md:translate-x-0 md:border-r md:border-border md:shadow-none relative',
+            'fixed inset-y-0 left-0 z-40 w-[304px] shrink-0 bg-bg shadow-pop transition-transform md:static md:z-auto md:translate-x-0 md:border-r md:border-border md:shadow-none',
             drawer ? 'translate-x-0' : '-translate-x-full',
           )}
         >
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            title="Collapse sidebar"
-            aria-label="Collapse sidebar"
-            className="hidden md:flex absolute top-2.5 right-2 z-20 h-6 w-6 items-center justify-center rounded-md border border-border bg-surface text-faint hover:text-fg"
-          >
-            <PanelLeftClose className="h-3.5 w-3.5" />
-          </button>
-          <MailSidebar mailboxes={mailboxes} current={mailboxParam} view={view} onCompose={() => { setDrawer(false); openCompose(); }} onNavigate={() => setDrawer(false)} onClose={() => setDrawer(false)} />
+          <MailSidebar mailboxes={mailboxes} current={mailboxParam} view={view} onCompose={() => { setDrawer(false); openCompose(); }} onNavigate={() => setDrawer(false)} onClose={() => setDrawer(false)} onCollapse={isDesktop ? toggleSidebar : undefined} />
         </aside>
       )}
       {isDesktop && sidebarCollapsed && (
@@ -502,15 +493,6 @@ function MailApp() {
           style={isDesktop ? { width: listWidth } : undefined}
           className={cn('relative min-h-0 w-full flex-col border-border md:flex md:shrink-0 md:border-r', threadId ? 'hidden' : 'flex')}
         >
-          <button
-            type="button"
-            onClick={toggleList}
-            title="Collapse message list"
-            aria-label="Collapse message list"
-            className="hidden md:flex absolute top-2 right-2 z-20 h-6 w-6 items-center justify-center rounded-md border border-border bg-surface text-faint hover:text-fg"
-          >
-            <PanelLeftClose className="h-3.5 w-3.5" />
-          </button>
           <ThreadList
             mailbox={mailboxParam}
             view={view}
@@ -530,6 +512,7 @@ function MailApp() {
             onSearch={onSearch}
             onMenu={() => setDrawer(true)}
             onCompose={() => openCompose()}
+            onCollapse={isDesktop ? toggleList : undefined}
             searchRef={searchRef}
           />
         </section>

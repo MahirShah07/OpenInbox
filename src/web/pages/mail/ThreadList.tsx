@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlarmClock, Archive, CalendarClock, Check, ChevronDown, CircleCheck, Clock, Inbox, LoaderCircle, Mail, MailOpen, Menu as MenuIcon, OctagonAlert, Paperclip, RefreshCw, Search, SearchX, SquarePen, Star, Trash2, X } from 'lucide-react';
+import { AlarmClock, Archive, CalendarClock, Check, ChevronDown, CircleCheck, Clock, Inbox, LoaderCircle, Mail, MailOpen, Menu as MenuIcon, OctagonAlert, PanelLeftClose, Paperclip, RefreshCw, Search, SearchX, SquarePen, Star, Trash2, X } from 'lucide-react';
 import { listDate } from '../../lib/format';
 import { ownAddresses, participantLabel, snoozePresets, VIEW_LABELS } from '../../lib/mail';
 import { cn, storageGet, storageSet } from '../../lib/utils';
@@ -47,6 +47,7 @@ export function ThreadList({
   onSearch,
   onMenu,
   onCompose,
+  onCollapse,
   searchRef,
 }: {
   mailbox: string;
@@ -67,6 +68,7 @@ export function ThreadList({
   onSearch: (q: string) => void;
   onMenu: () => void;
   onCompose: () => void;
+  onCollapse?: () => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
 }) {
   const q = useThreads(mailbox, view, query);
@@ -193,6 +195,17 @@ export function ThreadList({
           <button type="button" onClick={onCompose} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-fg md:hidden" aria-label="Compose">
             <SquarePen className="h-[18px] w-[18px]" />
           </button>
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              title="Collapse message list"
+              aria-label="Collapse message list"
+              className="hidden md:grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-border bg-surface text-muted hover:text-fg"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )}
         </form>
         {searchOpen && (
           <div className="absolute top-full right-3 left-3 z-20 -mt-1 rounded-[10px] border border-border bg-surface p-1.5 text-[13px] shadow-pop animate-fade-in" onMouseDown={(e) => e.preventDefault()}>

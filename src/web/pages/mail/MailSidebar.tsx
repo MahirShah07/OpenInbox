@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router';
-import { AlarmClock, Archive, AtSign, CalendarClock, ChevronDown, FileText, Inbox, Layers, Mails, OctagonAlert, Send, Settings, SquarePen, Star, Trash2, UserCheck, UsersRound, X } from 'lucide-react';
+import { AlarmClock, Archive, AtSign, CalendarClock, ChevronDown, FileText, Inbox, Layers, Mails, OctagonAlert, PanelLeftClose, Send, Settings, SquarePen, Star, Trash2, UserCheck, UsersRound, X } from 'lucide-react';
 import { cn, storageGet, storageSet } from '../../lib/utils';
 import { useSession } from '../../lib/session';
 import type { Mailbox } from '../../lib/types';
@@ -78,6 +78,7 @@ export function MailSidebar({
   onCompose,
   onNavigate,
   onClose,
+  onCollapse,
 }: {
   mailboxes: Mailbox[];
   current: string;
@@ -85,6 +86,7 @@ export function MailSidebar({
   onCompose: () => void;
   onNavigate?: () => void;
   onClose?: () => void;
+  onCollapse?: () => void;
 }) {
   const { data: session } = useSession();
   const user = session?.user;
@@ -157,16 +159,27 @@ export function MailSidebar({
           </button>
         </div>
       )}
-      <div className="px-3 pt-3 pb-1.5 max-md:pt-1.5">
+      <div className="flex items-center gap-2 px-3 pt-3 pb-1.5 max-md:pt-1.5">
         <button
           type="button"
           onClick={onCompose}
-          className="flex h-11 w-full items-center gap-[9px] rounded-[10px] bg-primary pr-2.5 pl-3 text-[15px] font-medium text-primary-fg shadow-[var(--shadow),inset_0_1px_0_rgb(255_255_255/0.12)] transition-colors hover:bg-primary-hover md:h-[38px] md:rounded-[9px] md:text-sm"
+          className="flex h-11 min-w-0 flex-1 items-center gap-[9px] rounded-[10px] bg-primary pr-2.5 pl-3 text-[15px] font-medium text-primary-fg shadow-[var(--shadow),inset_0_1px_0_rgb(255_255_255/0.12)] transition-colors hover:bg-primary-hover md:h-[38px] md:rounded-[9px] md:text-sm"
         >
-          <SquarePen className="h-4 w-4" />
-          <span className="flex-1 text-left">Compose</span>
-          <span className="hidden h-[18px] w-[18px] place-items-center rounded bg-white/15 font-mono text-[11px] leading-none font-medium md:grid">C</span>
+          <SquarePen className="h-4 w-4 shrink-0" />
+          <span className="flex-1 truncate text-left">Compose</span>
+          <span className="hidden h-[18px] w-[18px] shrink-0 place-items-center rounded bg-white/15 font-mono text-[11px] leading-none font-medium md:grid">C</span>
         </button>
+        {onCollapse && (
+          <button
+            type="button"
+            onClick={onCollapse}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            className="hidden md:grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[9px] border border-border bg-surface text-muted hover:text-fg"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        )}
       </div>
       <nav className="scroll-thin flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pt-1 pb-2">
         {multi ? (
