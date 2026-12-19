@@ -42,9 +42,11 @@ function ProviderMark({ type, size = 38 }: { type: ProviderType; size?: number }
 
 function ProvidersSection() {
   const providers = useQuery({ queryKey: ['admin', 'providers'], queryFn: () => get<ProviderInfo[]>('/admin/providers') });
+  const domains = useQuery({ queryKey: ['admin', 'domains'], queryFn: () => get<{ id: number; name: string }[]>('/admin/domains') });
   const [connect, setConnect] = useState<ProviderType | null>(null);
   const invalidate = useInvalidate();
   const refresh = () => invalidate(['admin', 'providers'], ['admin', 'overview'], ['admin', 'domains']);
+  const totalDomains = domains.data?.length ?? 0;
   return (
     <section className="flex flex-col gap-3">
       <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -52,20 +54,27 @@ function ProvidersSection() {
         <p className="text-[12.5px] text-muted text-pretty">Cloudflare receives your mail; a provider sends it. Tried in fallback order when one hits its limit or fails.</p>
       </div>
       {providers.isLoading ? <PageSpinner /> : providers.data?.map((p) => <ProviderCard key={p.id} provider={p} onChanged={refresh} />)}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {(Object.keys(PROVIDER_INFO) as ProviderType[]).map((t) => {
-          const connected = providers.data?.some((p) => p.type === t);
+          const matching = providers.data?.filter((p) => p.type === t) ?? [];
+          const connected = matching.length > 0;
+          const domainCount = t === 'microsoft365' ? totalDomains : matching.reduce((n, p) => n + p.domains.length, 0);
           return (
             <button key={t} type="button" onClick={() => setConnect(t)} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 text-left shadow-card transition-colors hover:border-border-strong">
               <div className="flex w-full items-center gap-3">
                 <ProviderMark type={t} />
                 <div className="min-w-0 flex-1 leading-snug">
-                  <div className="text-sm font-semibold">{PROVIDER_INFO[t].label}</div>
+                  <div className="text-sm font-semibold">Connect {PROVIDER_INFO[t].label}</div>
                   <div className="text-xs text-muted">{PROVIDER_INFO[t].freeTier}</div>
                 </div>
               </div>
               <div className="mt-auto flex w-full items-center justify-between gap-2">
-                <StatusPill tone={connected ? 'success' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</StatusPill>
+                <div className="flex items-center gap-1.5">
+                  <StatusPill tone={connected ? 'success' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</StatusPill>
+                  {connected && (
+                    <Badge tone="neutral">{domainCount} {domainCount === 1 ? 'domain' : 'domains'}</Badge>
+                  )}
+                </div>
                 <span className="flex h-7 items-center gap-1.5 rounded-[7px] border border-border px-2.5 text-[12.5px] font-medium whitespace-nowrap shadow-card">
                   <Plug className="h-3.5 w-3.5" />
                   {connected ? 'Add another' : 'Connect'}
@@ -135,6 +144,11 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
               </Badge>
             )}
             {p.type === 'microsoft365' && secretExpiryBadge(p.config.secretExpiry)}
+            {p.type === 'microsoft365' && (
+              <Badge tone="neutral">
+                {(domains.data?.length ?? 0)} {(domains.data?.length ?? 0) === 1 ? 'domain added' : 'domains added'}
+              </Badge>
+            )}
           </div>
           <div className="mt-0.5 text-xs text-muted">
             Fallback order {p.priority}
@@ -268,11 +282,24 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
       )}
       {!PROVIDER_INFO[p.type].hasDomainApi && (
         <div className="border-t border-border px-5 py-3 text-xs text-muted text-pretty">
-          {p.type === 'microsoft365'
-            ? 'Connected via Microsoft Graph (OpenInbox-Mail). Existing MX records stay untouched; automatic DNS setup only runs when Cloudflare is your DNS provider.'
-            : p.type === 'cloudflare'
-              ? 'Cloudflare has no sending-domain API: enable Email Sending for each domain in the Cloudflare dashboard (Email Service > Email Sending). Cloudflare manages SPF and DKIM once the domain is onboarded there.'
-              : "SMTP has no domain API: publish your SMTP provider's SPF and DKIM records for each domain yourself. Domain health shows whether SPF includes them."}
+          {p.type === 'microsoft365' ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Connected via Microsoft Graph (OpenInbox-Mail) ·{' '}
+                <b className="font-medium text-fg">
+                  {(domains.data?.length ?? 0)} {(domains.data?.length ?? 0) === 1 ? 'domain' : 'domains'} added
+                </b>
+                {domains.data?.length ? `: ${domains.data.map((d) => d.name).join(', ')}` : ''}
+              </span>
+              <a href="/admin/domains" className="font-medium text-primary-text hover:underline">
+                Manage domains →
+              </a>
+            </div>
+          ) : p.type === 'cloudflare' ? (
+            'Cloudflare has no sending-domain API: enable Email Sending for each domain in the Cloudflare dashboard (Email Service > Email Sending). Cloudflare manages SPF and DKIM once the domain is onboarded there.'
+          ) : (
+            "SMTP has no domain API: publish your SMTP provider's SPF and DKIM records for each domain yourself. Domain health shows whether SPF includes them."
+          )}
         </div>
       )}
       {editing && (
@@ -320,7 +347,7 @@ function credentialFields(type: ProviderType) {
       { key: 'clientSecret', label: 'Client secret value', placeholder: '', secret: true },
       { key: 'defaultSender', label: 'Default sender mailbox', placeholder: 'admin@reekhav.com' },
       { key: 'secretExpiry', label: 'Secret expiry reminder (YYYY-MM-DD)', placeholder: '2028-12-19' },
-      { key: 'automationApiUrl', label: 'Auto-alias bridge URL (optional)', placeholder: 'http://192.168.1.16:31079' },
+      { key: 'automationApiUrl', label: 'Auto-alias bridge URL (optional)', placeholder: 'https://mail-api.mahirshah.dev' },
     ];
   if (type === 'smtp')
     return [
@@ -667,7 +694,7 @@ function StorageSection() {
   const [bucket, setBucket] = useState('openinbox-mail');
   const [keyId, setKeyId] = useState('');
   const [secret, setSecret] = useState('');
-  const [tnUrl, setTnUrl] = useState('http://192.168.1.16:31079/api/storage');
+  const [tnUrl, setTnUrl] = useState('https://mail-api.mahirshah.dev/api/storage');
   const [tnKey, setTnKey] = useState('');
   const [selectedTab, setSelectedTab] = useState<'text' | 'truenas' | 'r2'>('text');
   const { run, busy } = useAction();
@@ -755,7 +782,7 @@ function StorageSection() {
                     );
                   }}
                 >
-                  <Input value={tnUrl} onChange={(e) => setTnUrl(e.target.value)} placeholder="http://192.168.1.16:31079/api/storage" className="font-mono text-xs" required />
+                  <Input value={tnUrl} onChange={(e) => setTnUrl(e.target.value)} placeholder="https://mail-api.mahirshah.dev/api/storage" className="font-mono text-xs" required />
                   <Input type="password" value={tnKey} onChange={(e) => setTnKey(e.target.value)} placeholder="TrueNAS Storage API Key" required />
                   <div>
                     <Button type="submit" variant="primary" loading={busy === 'tn-connect'}>
