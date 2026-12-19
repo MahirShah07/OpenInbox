@@ -11,6 +11,7 @@ export interface MailboxRow {
   domain_id: number;
   address: string;
   display_name: string;
+  logo_url: string;
   kind: 'personal' | 'shared';
   signature: string;
   auto_reply: string | null;
@@ -51,7 +52,7 @@ export async function assertAddressFree(db: D1Database, address: string): Promis
 // Statements that create a mailbox with its primary address; run them in one batch.
 export function mailboxStatements(
   db: D1Database,
-  input: { id?: number; domainId: number; address: string; displayName: string; kind?: 'personal' | 'shared' },
+  input: { id?: number; domainId: number; address: string; displayName: string; logoUrl?: string; kind?: 'personal' | 'shared' },
 ): { mailboxId: number; statements: D1PreparedStatement[] } {
   const mailboxId = input.id ?? newId();
   const now = Date.now();
@@ -59,8 +60,8 @@ export function mailboxStatements(
     mailboxId,
     statements: [
       db
-        .prepare('INSERT INTO mailboxes (id, domain_id, address, display_name, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(mailboxId, input.domainId, input.address, input.displayName, input.kind ?? 'personal', now),
+        .prepare('INSERT INTO mailboxes (id, domain_id, address, display_name, logo_url, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(mailboxId, input.domainId, input.address, input.displayName, input.logoUrl ?? '', input.kind ?? 'personal', now),
       db
         .prepare('INSERT INTO addresses (id, address, domain_id, mailbox_id, is_primary, created_at) VALUES (?, ?, ?, ?, 1, ?)')
         .bind(newId(), input.address, input.domainId, mailboxId, now),
@@ -84,6 +85,7 @@ export interface MailboxSummary {
   id: number;
   address: string;
   displayName: string;
+  logoUrl: string;
   kind: 'personal' | 'shared';
   domainId: number;
   aliases: { id: number; address: string }[];
@@ -116,6 +118,7 @@ export async function listMailboxesAdmin(db: D1Database): Promise<MailboxSummary
       id: b.id,
       address: b.address,
       displayName: b.display_name,
+      logoUrl: b.logo_url ?? '',
       kind: b.kind,
       domainId: b.domain_id,
       aliases: aliases.filter((a) => a.mailbox_id === b.id).map((a) => ({ id: a.id, address: a.address })),
@@ -130,13 +133,13 @@ export async function listMailboxesAdmin(db: D1Database): Promise<MailboxSummary
 
 export async function createMailbox(
   db: D1Database,
-  input: { localPart: string; domainId: number; displayName: string; kind: 'personal' | 'shared'; members: { userId: number; canSend: boolean }[] },
+  input: { localPart: string; domainId: number; displayName: string; logoUrl?: string; kind: 'personal' | 'shared'; members: { userId: number; canSend: boolean }[] },
 ): Promise<number> {
   const domain = await first<{ id: number; name: string }>(db, 'SELECT id, name FROM domains WHERE id = ?', input.domainId);
   if (!domain) throw notFound('Domain not found.');
   const address = validateNewAddress(input.localPart, domain.name);
   await assertAddressFree(db, address);
-  const { mailboxId, statements } = mailboxStatements(db, { domainId: domain.id, address, displayName: input.displayName.trim(), kind: input.kind });
+  const { mailboxId, statements } = mailboxStatements(db, { domainId: domain.id, address, displayName: input.displayName.trim(), logoUrl: input.logoUrl?.trim() ?? '', kind: input.kind });
   for (const m of input.members) statements.push(memberStatement(db, mailboxId, m.userId, m.canSend));
   await db.batch(statements);
   return mailboxId;
@@ -180,13 +183,14 @@ export async function setMembers(db: D1Database, mailboxId: number, members: { u
 export async function updateMailbox(
   db: D1Database,
   id: number,
-  patch: { displayName?: string; kind?: 'personal' | 'shared'; signature?: string; autoReply?: AutoReply | null; forwardTo?: string[] },
+  patch: { displayName?: string; logoUrl?: string; kind?: 'personal' | 'shared'; signature?: string; autoReply?: AutoReply | null; forwardTo?: string[] },
 ): Promise<void> {
   const m = await getMailbox(db, id);
   await run(
     db,
-    'UPDATE mailboxes SET display_name = ?, kind = ?, signature = ?, auto_reply = ?, forward_to = ? WHERE id = ?',
+    'UPDATE mailboxes SET display_name = ?, logo_url = ?, kind = ?, signature = ?, auto_reply = ?, forward_to = ? WHERE id = ?',
     patch.displayName?.trim() ?? m.display_name,
+    patch.logoUrl !== undefined ? patch.logoUrl.trim() : (m.logo_url ?? ''),
     patch.kind ?? m.kind,
     patch.signature === undefined ? m.signature : await sanitizeSignature(patch.signature),
     patch.autoReply === undefined ? m.auto_reply : patch.autoReply ? JSON.stringify(patch.autoReply) : null,

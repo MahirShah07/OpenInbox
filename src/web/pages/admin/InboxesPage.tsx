@@ -110,7 +110,11 @@ export function InboxesPage() {
             {shown.map((m) => (
               <button key={m.id} type="button" onClick={() => navigate(`/admin/inboxes/${m.id}`)} className={cn(grid, 'min-h-[58px] w-full border-b border-border py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-surface-2')}>
                 <div className="flex min-w-0 items-center gap-3">
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">{m.kind === 'shared' ? <UsersRound className="h-[15px] w-[15px]" /> : <AtSign className="h-[15px] w-[15px]" />}</span>
+                  {m.logoUrl ? (
+                    <img src={m.logoUrl} alt="" className="h-8 w-8 shrink-0 rounded-lg border border-border object-cover" />
+                  ) : (
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">{m.kind === 'shared' ? <UsersRound className="h-[15px] w-[15px]" /> : <AtSign className="h-[15px] w-[15px]" />}</span>
+                  )}
                   <div className="min-w-0 leading-snug">
                     <div className="flex items-center gap-1.5 truncate font-semibold">
                       {m.address}
@@ -180,6 +184,7 @@ function CreateInboxDialog({ domains, onClose, onCreated }: { domains: DomainInf
   const [localPart, setLocalPart] = useState('');
   const [domainId, setDomainId] = useState(domains[0]?.id ?? 0);
   const [displayName, setDisplayName] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
   const [kind, setKind] = useState<'personal' | 'shared'>('shared');
   const [members, setMembers] = useState<{ userId: number; canSend: boolean }[]>([]);
   const [error, setError] = useState('');
@@ -189,7 +194,7 @@ function CreateInboxDialog({ domains, onClose, onCreated }: { domains: DomainInf
     setBusy(true);
     setError('');
     try {
-      await post('/admin/mailboxes', { localPart, domainId, displayName, kind, members });
+      await post('/admin/mailboxes', { localPart, domainId, displayName, logoUrl, kind, members });
       onCreated();
     } catch (err) {
       setError(errorText(err));
@@ -218,6 +223,12 @@ function CreateInboxDialog({ domains, onClose, onCreated }: { domains: DomainInf
         </Field>
         <Field label="Display name" id="dn" hint="The sender name on mail sent from this inbox.">
           <Input id="dn" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Acme Support" />
+        </Field>
+        <Field label="Mailbox logo URL (optional)" id="logo-new" hint="Image URL sent automatically in outgoing emails from this inbox.">
+          <div className="flex items-center gap-2.5">
+            <Input id="logo-new" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://mahirshah.dev/logo.png" />
+            {logoUrl && <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-contain" />}
+          </div>
         </Field>
         <Field label="Type" hint="Shared inboxes add assignment and internal notes for teams.">
           <div className="flex">
@@ -258,6 +269,7 @@ function InboxDetail({ mailbox, domains }: { mailbox: MailboxAdmin; domains: Dom
   const navigate = useNavigate();
   const refresh = useRefresh();
   const [displayName, setDisplayName] = useState(mailbox.displayName);
+  const [logoUrl, setLogoUrl] = useState(mailbox.logoUrl ?? '');
   const [kind, setKind] = useState(mailbox.kind);
   const [alias, setAlias] = useState('');
   const [aliasDomain, setAliasDomain] = useState(mailbox.domainId);
@@ -289,12 +301,18 @@ function InboxDetail({ mailbox, domains }: { mailbox: MailboxAdmin; domains: Dom
               <Field label="Display name" id="mdn" hint="The sender name on mail sent from this inbox.">
                 <Input id="mdn" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
               </Field>
+              <Field label="Mailbox logo URL (optional)" id="mlogo" className="sm:col-span-2" hint="Image URL sent automatically in outgoing emails from this inbox.">
+                <div className="flex items-center gap-2.5">
+                  <Input id="mlogo" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://mahirshah.dev/logo.png" />
+                  {logoUrl && <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-contain" />}
+                </div>
+              </Field>
               <Field label="Type" className="sm:col-span-2">
                 <ChoiceCards value={kind} onChange={setKind} options={KIND_OPTIONS} />
               </Field>
             </div>
             <div className="flex justify-end border-t border-border px-5 py-3">
-              <Button variant="primary" size="sm" loading={busy === 'general'} onClick={() => run('general', () => patch(`/admin/mailboxes/${mailbox.id}`, { displayName, kind }).then(refresh), 'Saved')}>
+              <Button variant="primary" size="sm" loading={busy === 'general'} onClick={() => run('general', () => patch(`/admin/mailboxes/${mailbox.id}`, { displayName, logoUrl, kind }).then(refresh), 'Saved')}>
                 Save
               </Button>
             </div>

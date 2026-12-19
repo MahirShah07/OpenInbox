@@ -139,11 +139,11 @@ def ensure_alias_exo(address: str, mailbox: str | None = None, display_name: str
     if addr == target.lower():
         return {"ok": True, "address": addr, "mode": "primary"}
 
-    # 1. Check if a dedicated mailbox (e.g. free Shared Mailbox) already exists for this address
+    # 1. Check if a dedicated mailbox (e.g. free Shared Mailbox) already exists with PrimarySmtpAddress == addr
     try:
         existing_mb = exo_invoke("Get-Mailbox", {"Identity": addr})
         rows = existing_mb.get("value") or []
-        if rows:
+        if rows and (rows[0].get("PrimarySmtpAddress") or "").strip().lower() == addr:
             cur_name = rows[0].get("DisplayName") or ""
             if display_name and cur_name != dname:
                 exo_invoke("Set-Mailbox", {"Identity": addr, "DisplayName": dname})

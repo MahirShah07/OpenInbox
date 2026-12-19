@@ -35,6 +35,7 @@ export interface Mailbox {
   id: number;
   address: string;
   displayName: string;
+  logoUrl?: string;
   kind: 'personal' | 'shared';
   canSend: boolean;
   signature: string;
@@ -200,6 +201,7 @@ export interface MailboxAdmin {
   id: number;
   address: string;
   displayName: string;
+  logoUrl?: string;
   kind: 'personal' | 'shared';
   domainId: number;
   aliases: { id: number; address: string }[];

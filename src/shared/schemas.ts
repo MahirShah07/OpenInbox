@@ -61,6 +61,7 @@ export const createMailboxSchema = z.object({
   localPart: z.string().trim().min(1).max(64),
   domainId: id,
   displayName: z.string().trim().max(100).default(''),
+  logoUrl: z.string().trim().max(500).default(''),
   kind: z.enum(['personal', 'shared']).default('personal'),
   members: z.array(memberSchema).max(200).default([]),
 });
@@ -75,6 +76,7 @@ export const autoReplySchema = z.object({
 
 export const updateMailboxSchema = z.object({
   displayName: z.string().trim().max(100).optional(),
+  logoUrl: z.string().trim().max(500).optional(),
   kind: z.enum(['personal', 'shared']).optional(),
   signature: z.string().max(20_000).optional(),
   autoReply: autoReplySchema.nullable().optional(),

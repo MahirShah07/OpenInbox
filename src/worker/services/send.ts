@@ -403,13 +403,25 @@ export async function deliver(env: Env, settings: AppSettings, id: number): Prom
     const from = { name: before.from_name, address: before.from_addr };
     const messageId = before.message_id ?? newMessageId(domainOf(from.address));
     const references = refs.length ? refs : [messageId];
+    const mb = await first<{ logo_url: string; display_name: string }>(db, 'SELECT logo_url, display_name FROM mailboxes WHERE id = ?', before.mailbox_id);
+    let htmlBody = body?.html || null;
+    if (mb?.logo_url && /^https?:\/\//i.test(mb.logo_url)) {
+      const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const logoBlock = `<div style="margin-top:16px;padding-top:12px;border-top:1px solid #e5e7eb;display:flex;align-items:center;gap:10px;"><img src="${esc(mb.logo_url)}" alt="${esc(before.from_name || mb.display_name || before.from_addr)}" style="height:28px;max-width:140px;object-fit:contain;border-radius:6px;" /><span style="font-size:12px;color:#6b7280;font-weight:500;">${esc(before.from_name || mb.display_name || before.from_addr)}</span></div>`;
+      if (htmlBody) {
+        htmlBody = `${htmlBody}${logoBlock}`;
+      } else {
+        const textHtml = esc(body?.text ?? '').replace(/\n/g, '<br>');
+        htmlBody = `<div>${textHtml}</div>${logoBlock}`;
+      }
+    }
     const raw = buildMime({
       from,
       to,
       cc,
       subject: before.subject,
       text: body?.text ?? '',
-      html: body?.html || null,
+      html: htmlBody,
       messageId,
       inReplyTo: before.in_reply_to,
       references,
@@ -424,7 +436,7 @@ export async function deliver(env: Env, settings: AppSettings, id: number): Prom
       bcc,
       subject: before.subject,
       text: body?.text ?? '',
-      html: body?.html || null,
+      html: htmlBody,
       messageId,
       inReplyTo: before.in_reply_to,
       references,

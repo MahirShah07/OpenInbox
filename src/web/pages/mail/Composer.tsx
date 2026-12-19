@@ -35,7 +35,7 @@ import { cleanSignature } from '../../lib/sanitize';
 import { cn } from '../../lib/utils';
 import type { Address, Mailbox } from '../../lib/types';
 import { Button, IconButton } from '../../components/ui/button';
-import { Input } from '../../components/ui/form';
+import { CustomSelect, Input } from '../../components/ui/form';
 import { Dialog, Menu, MenuItem, MenuLabel, MenuSeparator, useToast } from '../../components/ui/overlay';
 import { Tooltip } from '../../components/ui/tooltip';
 import { RecipientInput } from './RecipientInput';
@@ -390,13 +390,14 @@ export function Composer({
   const fromRow = (!inline || fromOptions.length > 1) && (
     <div className="flex h-10 shrink-0 items-center gap-2.5 border-b border-border px-4 text-[13px]">
       <span className="w-11 shrink-0 text-faint">From</span>
-      <select value={state.from} onChange={(e) => changeFrom(e.target.value)} aria-label="From" className="select-chevron h-full min-w-0 flex-1 bg-transparent pr-6 outline-none [background-position:right_0_center]">
-        {fromOptions.map((o) => (
-          <option key={o.address} value={o.address}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      <div className="min-w-0 flex-1">
+        <CustomSelect
+          value={state.from}
+          onChange={(v) => changeFrom(v)}
+          options={fromOptions.map((o) => ({ value: o.address, label: o.label }))}
+          className="[&>button]:h-8 [&>button]:border-0 [&>button]:bg-transparent [&>button]:px-1 [&>button]:focus:ring-0"
+        />
+      </div>
     </div>
   );
   const attachmentList = state.attachments.length > 0 && (
