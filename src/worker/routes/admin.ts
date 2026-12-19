@@ -572,6 +572,39 @@ admin.get('/m365/cert', (c) => {
   });
 });
 
+admin.get('/m365/domains', async (c) => {
+  const row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' ORDER BY is_default DESC, id ASC LIMIT 1");
+  if (!row) return c.json({ domains: [] });
+  try {
+    const cfg = JSON.parse(await decrypt(c.env, row.config)) as { tenantId?: string; clientId?: string; clientSecret?: string };
+    if (!cfg.tenantId || !cfg.clientId || !cfg.clientSecret) return c.json({ domains: [] });
+    const tokRes = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        scope: 'https://graph.microsoft.com/.default',
+        grant_type: 'client_credentials',
+      }).toString(),
+    });
+    if (!tokRes.ok) return c.json({ domains: [] });
+    const tok = (await tokRes.json()) as { access_token?: string };
+    if (!tok.access_token) return c.json({ domains: [] });
+    const domRes = await fetch('https://graph.microsoft.com/v1.0/domains', {
+      headers: { Authorization: `Bearer ${tok.access_token}` },
+    });
+    if (!domRes.ok) return c.json({ domains: [] });
+    const data = (await domRes.json()) as { value?: { id: string; isVerified?: boolean; isDefault?: boolean }[] };
+    const domains = (data.value ?? [])
+      .filter((d) => d.isVerified && !d.id.endsWith('.onmicrosoft.com'))
+      .map((d) => ({ name: d.id, isDefault: Boolean(d.isDefault) }));
+    return c.json({ domains });
+  } catch {
+    return c.json({ domains: [] });
+  }
+});
+
 admin.post('/storage/truenas', async (c) => {
   const bodyJson = (await c.req.json()) as { endpointUrl?: string; apiKey?: string };
   const endpointUrl = (bodyJson.endpointUrl || '').trim();

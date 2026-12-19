@@ -99,12 +99,15 @@ function M365SetupGuide({ open, onClose }: { open: boolean; onClose: () => void 
 
 function ProvidersSection() {
   const providers = useQuery({ queryKey: ['admin', 'providers'], queryFn: () => get<ProviderInfo[]>('/admin/providers') });
-  const domains = useQuery({ queryKey: ['admin', 'domains'], queryFn: () => get<{ id: number; name: string }[]>('/admin/domains') });
+  const m365Domains = useQuery({
+    queryKey: ['admin', 'm365', 'domains'],
+    queryFn: () => get<{ domains: { name: string; isDefault: boolean }[] }>('/admin/m365/domains'),
+  });
   const [connect, setConnect] = useState<ProviderType | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const invalidate = useInvalidate();
-  const refresh = () => invalidate(['admin', 'providers'], ['admin', 'overview'], ['admin', 'domains']);
-  const totalDomains = domains.data?.length ?? 0;
+  const refresh = () => invalidate(['admin', 'providers'], ['admin', 'overview'], ['admin', 'domains'], ['admin', 'm365', 'domains']);
+  const totalM365Domains = m365Domains.data?.domains?.length ?? 0;
   return (
     <section className="flex flex-col gap-3">
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
@@ -130,7 +133,7 @@ function ProvidersSection() {
         {(Object.keys(PROVIDER_INFO) as ProviderType[]).map((t) => {
           const matching = providers.data?.filter((p) => p.type === t) ?? [];
           const connected = matching.length > 0;
-          const domainCount = t === 'microsoft365' ? totalDomains : matching.reduce((n, p) => n + p.domains.length, 0);
+          const domainCount = t === 'microsoft365' ? totalM365Domains : matching.reduce((n, p) => n + p.domains.length, 0);
           return (
             <button key={t} type="button" onClick={() => setConnect(t)} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 text-left shadow-card transition-colors hover:border-border-strong">
               <div className="flex w-full items-center gap-3">
@@ -202,6 +205,12 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
   const [removing, setRemoving] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const domains = useQuery({ queryKey: ['admin', 'domains'], queryFn: () => get<{ id: number; name: string }[]>('/admin/domains') });
+  const m365Domains = useQuery({
+    queryKey: ['admin', 'm365', 'domains'],
+    queryFn: () => get<{ domains: { name: string; isDefault: boolean }[] }>('/admin/m365/domains'),
+    enabled: p.type === 'microsoft365',
+  });
+  const m365List = m365Domains.data?.domains ?? [];
   const unconfigured = (domains.data ?? []).filter((d) => !p.domains.some((x) => x.domainId === d.id));
   return (
     <Card>
@@ -219,18 +228,20 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
             {p.type === 'microsoft365' && secretExpiryBadge(p.config.secretExpiry)}
             {p.type === 'microsoft365' && (
               <Badge tone="neutral">
-                {(domains.data?.length ?? 0)} {(domains.data?.length ?? 0) === 1 ? 'domain added' : 'domains added'}
+                {m365List.length} {m365List.length === 1 ? 'domain in M365' : 'domains in M365'}
               </Badge>
             )}
           </div>
-          <div className="mt-0.5 text-xs text-muted">
-            Fallback order {p.priority}
-            {Object.entries(p.config)
-              .filter(([k]) => k !== 'password' && k !== 'apiSecret' && k !== 'clientSecret')
-              .map(([k, v]) => ` · ${k}: ${v}`)
-              .join('')}
-            {p.checkedAt ? ` · checked ${timeAgo(p.checkedAt)}` : ''}
-          </div>
+          {p.type !== 'microsoft365' && (
+            <div className="mt-0.5 text-xs text-muted">
+              Fallback order {p.priority}
+              {Object.entries(p.config)
+                .filter(([k]) => k !== 'password' && k !== 'apiSecret' && k !== 'clientSecret')
+                .map(([k, v]) => ` · ${k}: ${v}`)
+                .join('')}
+              {p.checkedAt ? ` · checked ${timeAgo(p.checkedAt)}` : ''}
+            </div>
+          )}
           {p.lastError && <div className="mt-1 text-xs text-danger">{p.lastError}</div>}
         </div>
         <div className="flex w-full flex-col gap-1.5 sm:w-56">
@@ -358,11 +369,10 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
           {p.type === 'microsoft365' ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                Connected via Microsoft Graph (OpenInbox-Mail) ·{' '}
+                Microsoft 365 verified domains ({m365List.length}):{' '}
                 <b className="font-medium text-fg">
-                  {(domains.data?.length ?? 0)} {(domains.data?.length ?? 0) === 1 ? 'domain' : 'domains'} added
+                  {m365Domains.isLoading ? 'Loading…' : m365List.length ? m365List.map((d) => d.name).join(', ') : 'None found'}
                 </b>
-                {domains.data?.length ? `: ${domains.data.map((d) => d.name).join(', ')}` : ''}
               </span>
               <a href="/admin/domains" className="font-medium text-primary-text hover:underline">
                 Manage domains →
