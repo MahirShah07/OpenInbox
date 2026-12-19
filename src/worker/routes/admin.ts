@@ -336,10 +336,10 @@ admin.post('/domains/:id/setup-single-forward', async (c) => {
   const forwardTarget = `fwd+${local}--${d.name}@${appHost}`;
 
   // Configure single-mailbox forwarding in M365 Exchange Online without touching domain MX records.
-  const m365Row = await first<{ config_enc: string }>(c.env.DB, "SELECT config_enc FROM providers WHERE type = 'microsoft365' AND enabled = 1 LIMIT 1");
+  const m365Row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' AND status != 'disabled' LIMIT 1");
   if (!m365Row) throw badRequest('Microsoft 365 provider is not connected.');
   const { decryptJson } = await import('../lib/crypto');
-  const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string }>(c.env, m365Row.config_enc);
+  const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string }>(c.env, m365Row.config);
   const apiUrl = (m365Cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
   const res = await fetch(`${apiUrl}/api/mailbox/setup-forward`, {
     method: 'POST',

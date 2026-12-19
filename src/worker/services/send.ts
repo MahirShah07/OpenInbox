@@ -424,7 +424,7 @@ export async function deliver(env: Env, settings: AppSettings, id: number): Prom
       bcc,
       subject: before.subject,
       text: body?.text ?? '',
-      html: htmlBody,
+      html: body?.html || null,
       messageId,
       inReplyTo: before.in_reply_to,
       references,
