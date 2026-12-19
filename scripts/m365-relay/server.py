@@ -140,18 +140,7 @@ def send_via_graph(
             resp.read()
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="replace")
-        # If alias sending fails (ErrorSendAsDenied), retry using the default mailbox with Reply-To set.
-        if e.code in (403, 404) and from_addr.lower() != mailbox.lower():
-            message["from"] = fmt(mailbox)
-            message["replyTo"] = [fmt(from_addr)]
-            retry_payload = json.dumps({"message": message, "saveToSentItems": True}).encode("utf-8")
-            retry_req = urllib.request.Request(url, data=retry_payload, method="POST")
-            retry_req.add_header("Authorization", f"Bearer {token}")
-            retry_req.add_header("Content-Type", "application/json")
-            with urllib.request.urlopen(retry_req, timeout=25) as resp:
-                resp.read()
-        else:
-            raise RuntimeError(f"Graph sendMail failed ({e.code}): {err_body}") from e
+        raise RuntimeError(f"Graph sendMail failed ({e.code}): {err_body}") from e
 
 
 def authenticator(server, session, envelope, mechanism, auth_data):

@@ -145,27 +145,14 @@ export class Microsoft365Adapter implements ProviderAdapter {
     };
 
     const url = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/sendMail`;
-    const sendAttempt = async (payloadMsg: Record<string, unknown>) =>
-      fetch(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ message: payloadMsg, saveToSentItems: true }),
-      });
-
-    let res = await sendAttempt(message);
-    // If M365 rejects SendAs for a custom domain/alias (e.g. admin@mahirshah.dev), fall back to
-    // sending from defaultSender (cloud@reekhav.com) with Reply-To set to the OpenInbox address.
-    if (!res.ok && (res.status === 403 || res.status === 404) && requestedFrom && requestedFrom.toLowerCase() !== mailbox.toLowerCase()) {
-      const fallbackMsg: Record<string, unknown> = {
-        ...message,
-        from: toRecipient({ name: m.from.name, address: mailbox }),
-        replyTo: [toRecipient(m.replyTo ?? m.from)],
-      };
-      res = await sendAttempt(fallbackMsg);
-    }
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ message, saveToSentItems: true }),
+    });
 
     if (!res.ok) {
       const text = await res.text().catch(() => '');
