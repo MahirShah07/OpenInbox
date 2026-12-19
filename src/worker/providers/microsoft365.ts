@@ -145,15 +145,39 @@ export class Microsoft365Adapter implements ProviderAdapter {
     };
 
     const url = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/sendMail`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ message, saveToSentItems: true }),
-    });
-    if (!res.ok) throw await httpError('Microsoft Graph sendMail', res);
+    const sendAttempt = async (payloadMsg: Record<string, unknown>) =>
+      fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ message: payloadMsg, saveToSentItems: true }),
+      });
+
+    let res = await sendAttempt(message);
+    // If M365 rejects SendAs for a custom domain/alias (e.g. admin@mahirshah.dev), fall back to
+    // sending from defaultSender (cloud@reekhav.com) with Reply-To set to the OpenInbox address.
+    if (!res.ok && (res.status === 403 || res.status === 404) && requestedFrom && requestedFrom.toLowerCase() !== mailbox.toLowerCase()) {
+      const fallbackMsg: Record<string, unknown> = {
+        ...message,
+        from: toRecipient({ name: m.from.name, address: mailbox }),
+        replyTo: [toRecipient(m.replyTo ?? m.from)],
+      };
+      res = await sendAttempt(fallbackMsg);
+    }
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      let detail = text;
+      try {
+        const j = JSON.parse(text) as { error?: { code?: string; message?: string }; message?: string };
+        detail = j.error?.message ? `${j.error.code ? `${j.error.code}: ` : ''}${j.error.message}` : j.message || text;
+      } catch {
+        // keep raw text
+      }
+      throw new ProviderError(`Microsoft Graph sendMail: ${detail.slice(0, 300) || `HTTP ${res.status}`}`, res.status === 429 || res.status >= 500, res.status);
+    }
     return { providerMessageId: m.messageId };
   }
 }
