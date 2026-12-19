@@ -1,5 +1,5 @@
-import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { Check, Eye, EyeOff, Minus } from 'lucide-react';
+import { forwardRef, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Check, ChevronDown, Eye, EyeOff, Minus } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 const control =
@@ -38,6 +38,76 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
     </select>
   );
 });
+
+export function CustomSelect({
+  value,
+  options,
+  onChange,
+  disabled,
+  className,
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const selected = options.find((o) => o.value === value) ?? options[0];
+  return (
+    <div ref={ref} className={cn('relative', className)}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        className={cn(control, 'flex h-9 items-center justify-between gap-2 text-left')}
+      >
+        <span className="truncate">{selected?.label ?? ''}</span>
+        <ChevronDown className={cn('h-4 w-4 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="absolute right-0 left-0 z-30 mt-1 max-h-60 overflow-auto rounded-lg border border-border bg-surface p-1 shadow-lg">
+          {options.map((o) => {
+            const active = o.value === value;
+            return (
+              <button
+                key={o.value}
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  if (o.value !== value) onChange(o.value);
+                }}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors',
+                  active ? 'bg-primary-soft font-medium text-primary-text' : 'text-fg hover:bg-surface-2',
+                )}
+              >
+                <span className="truncate">{o.label}</span>
+                {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function Field({
   label,

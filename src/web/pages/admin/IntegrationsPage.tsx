@@ -224,44 +224,70 @@ function ProvidersSection() {
   const invalidate = useInvalidate();
   const refresh = () => invalidate(['admin', 'providers'], ['admin', 'overview'], ['admin', 'domains'], ['admin', 'm365', 'domains']);
   const hasConnected = (providers.data?.length ?? 0) > 0;
+  const availableTypes = (Object.keys(PROVIDER_INFO) as ProviderType[]).filter((t) => t !== 'cloudflare');
   return (
     <section className="flex flex-col gap-3">
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
-        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <h2 className="text-sm font-semibold">Sending providers</h2>
-          <p className="text-[12.5px] text-muted text-pretty">Cloudflare receives your mail; a provider sends it. Tried in fallback order when one hits its limit or fails.</p>
-        </div>
-        {hasConnected && (
-          <Button size="xs" onClick={() => setShowOther((s) => !s)} icon={showOther ? <ChevronUp /> : <ChevronDown />}>
-            Connect other
-          </Button>
-        )}
+      <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <h2 className="text-sm font-semibold">Sending providers</h2>
+        <p className="text-[12.5px] text-muted text-pretty">Cloudflare receives your mail; a provider sends it. Tried in fallback order when one hits its limit or fails.</p>
       </div>
+      {hasConnected && (
+        <div className="rounded-xl border border-border bg-surface p-3.5 shadow-card">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-fg">Add another sending provider</span>
+            <Button size="xs" onClick={() => setShowOther((s) => !s)} icon={showOther ? <ChevronUp /> : <ChevronDown />}>
+              Connect other
+            </Button>
+          </div>
+          {showOther && (
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {availableTypes.map((t) => {
+                const matching = providers.data?.filter((p) => p.type === t) ?? [];
+                const connected = matching.length > 0;
+                return (
+                  <button key={t} type="button" onClick={() => setConnect(t)} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 text-left shadow-card transition-colors hover:border-border-strong">
+                    <div className="flex w-full items-center gap-3">
+                      <ProviderMark type={t} />
+                      <div className="min-w-0 flex-1 leading-snug">
+                        <div className="text-sm font-semibold">Connect {PROVIDER_INFO[t].label}</div>
+                        <div className="text-xs text-muted">{PROVIDER_INFO[t].freeTier}</div>
+                      </div>
+                    </div>
+                    <div className="mt-auto flex w-full items-center justify-between gap-2">
+                      <StatusPill tone={connected ? 'success' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</StatusPill>
+                      <span className="flex h-7 items-center gap-1.5 rounded-[7px] border border-border px-2.5 text-[12.5px] font-medium whitespace-nowrap shadow-card">
+                        <Plug className="h-3.5 w-3.5" />
+                        {connected ? 'Add another' : 'Connect'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
       {providers.isLoading ? <PageSpinner /> : providers.data?.map((p) => <ProviderCard key={p.id} provider={p} onChanged={refresh} />)}
-      {(!hasConnected || showOther) && (
+      {!hasConnected && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {(Object.keys(PROVIDER_INFO) as ProviderType[]).map((t) => {
-            const matching = providers.data?.filter((p) => p.type === t) ?? [];
-            const connected = matching.length > 0;
-            return (
-              <button key={t} type="button" onClick={() => setConnect(t)} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 text-left shadow-card transition-colors hover:border-border-strong">
-                <div className="flex w-full items-center gap-3">
-                  <ProviderMark type={t} />
-                  <div className="min-w-0 flex-1 leading-snug">
-                    <div className="text-sm font-semibold">Connect {PROVIDER_INFO[t].label}</div>
-                    <div className="text-xs text-muted">{PROVIDER_INFO[t].freeTier}</div>
-                  </div>
+          {availableTypes.map((t) => (
+            <button key={t} type="button" onClick={() => setConnect(t)} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 text-left shadow-card transition-colors hover:border-border-strong">
+              <div className="flex w-full items-center gap-3">
+                <ProviderMark type={t} />
+                <div className="min-w-0 flex-1 leading-snug">
+                  <div className="text-sm font-semibold">Connect {PROVIDER_INFO[t].label}</div>
+                  <div className="text-xs text-muted">{PROVIDER_INFO[t].freeTier}</div>
                 </div>
-                <div className="mt-auto flex w-full items-center justify-between gap-2">
-                  <StatusPill tone={connected ? 'success' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</StatusPill>
-                  <span className="flex h-7 items-center gap-1.5 rounded-[7px] border border-border px-2.5 text-[12.5px] font-medium whitespace-nowrap shadow-card">
-                    <Plug className="h-3.5 w-3.5" />
-                    {connected ? 'Add another' : 'Connect'}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
+              </div>
+              <div className="mt-auto flex w-full items-center justify-between gap-2">
+                <StatusPill tone="neutral">Not connected</StatusPill>
+                <span className="flex h-7 items-center gap-1.5 rounded-[7px] border border-border px-2.5 text-[12.5px] font-medium whitespace-nowrap shadow-card">
+                  <Plug className="h-3.5 w-3.5" />
+                  Connect
+                </span>
+              </div>
+            </button>
+          ))}
         </div>
       )}
       {connect && (
@@ -319,38 +345,36 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
   const unconfigured = (domains.data ?? []).filter((d) => !p.domains.some((x) => x.domainId === d.id));
   return (
     <Card>
-      <div className="flex flex-wrap items-center gap-4 px-5 py-4">
-        <ProviderMark type={p.type} />
-        <div className="min-w-48 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold">{p.name}</span>
-            <StatusPill tone={p.status === 'connected' ? 'success' : p.status === 'error' ? 'danger' : 'neutral'}>{p.status === 'connected' ? 'Connected' : p.status === 'error' ? 'Error' : 'Not checked'}</StatusPill>
-            {p.isDefault && (
-              <Badge tone="primary">
-                <Star /> Default
-              </Badge>
+      <div className="flex items-center justify-between gap-3 px-5 py-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <ProviderMark type={p.type} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold">{p.name}</span>
+              <StatusPill tone={p.status === 'connected' ? 'success' : p.status === 'error' ? 'danger' : 'neutral'}>{p.status === 'connected' ? 'Connected' : p.status === 'error' ? 'Error' : 'Not checked'}</StatusPill>
+              {p.isDefault && (
+                <Badge tone="primary">
+                  <Star /> Default
+                </Badge>
+              )}
+              {p.type === 'microsoft365' && secretExpiryBadge(p.config.secretExpiry)}
+            </div>
+            {p.type !== 'microsoft365' && (
+              <div className="mt-0.5 text-xs text-muted">
+                Fallback order {p.priority}
+                {Object.entries(p.config)
+                  .filter(([k]) => k !== 'password' && k !== 'apiSecret' && k !== 'clientSecret')
+                  .map(([k, v]) => ` · ${k}: ${v}`)
+                  .join('')}
+                {p.checkedAt ? ` · checked ${timeAgo(p.checkedAt)}` : ''}
+              </div>
             )}
-            {p.type === 'microsoft365' && secretExpiryBadge(p.config.secretExpiry)}
+            {p.lastError && <div className="mt-1 text-xs text-danger">{p.lastError}</div>}
           </div>
-          {p.type !== 'microsoft365' && (
-            <div className="mt-0.5 text-xs text-muted">
-              Fallback order {p.priority}
-              {Object.entries(p.config)
-                .filter(([k]) => k !== 'password' && k !== 'apiSecret' && k !== 'clientSecret')
-                .map(([k, v]) => ` · ${k}: ${v}`)
-                .join('')}
-              {p.checkedAt ? ` · checked ${timeAgo(p.checkedAt)}` : ''}
-            </div>
-          )}
-          {p.lastError && <div className="mt-1 text-xs text-danger">{p.lastError}</div>}
         </div>
-        <div className="flex w-full flex-col gap-1.5 sm:w-56">
+        <div className="hidden w-40 shrink-0 flex-col gap-1 sm:flex">
           <Usage label="Today" used={p.usedToday} limit={p.dailyLimit} />
-          {p.monthlyLimit !== null && (
-            <div className="mt-1 flex flex-col gap-1.5">
-              <Usage label="This month" used={p.usedMonth} limit={p.monthlyLimit} />
-            </div>
-          )}
+          {p.monthlyLimit !== null && <Usage label="This month" used={p.usedMonth} limit={p.monthlyLimit} />}
         </div>
         <Menu className="w-[260px]" trigger={({ onClick }) => <IconButton label="Provider actions" onClick={onClick} icon={<Ellipsis />} />}>
           <MenuItem
@@ -467,26 +491,18 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
       {!PROVIDER_INFO[p.type].hasDomainApi && (
         <div className="border-t border-border px-5 py-3 text-xs text-muted text-pretty">
           {p.type === 'microsoft365' ? (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Microsoft 365 verified domains:{' '}
-                <b className="font-medium text-fg">
-                  {m365Domains.isLoading ? 'Loading…' : m365List.length ? m365List.map((d) => d.name).join(', ') : 'None found'}
-                </b>
-              </span>
-              <div className="flex items-center gap-2">
-                <a
-                  href="/api/admin/m365/cert"
-                  download="openinbox-exchange.cer"
-                  className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-border bg-surface px-2.5 text-xs font-medium text-fg hover:bg-surface-2"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download .cer
-                </a>
-                <Button size="xs" icon={<Globe />} onClick={() => setDomainsOpen(true)}>
-                  Domains
-                </Button>
-              </div>
+            <div className="flex items-center gap-2">
+              <a
+                href="/api/admin/m365/cert"
+                download="openinbox-exchange.cer"
+                className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-border bg-surface px-2.5 text-xs font-medium text-fg hover:bg-surface-2"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download .cer
+              </a>
+              <Button size="xs" icon={<Globe />} onClick={() => setDomainsOpen(true)}>
+                Domains
+              </Button>
             </div>
           ) : p.type === 'cloudflare' ? (
             'Cloudflare has no sending-domain API: enable Email Sending for each domain in the Cloudflare dashboard (Email Service > Email Sending). Cloudflare manages SPF and DKIM once the domain is onboarded there.'
@@ -879,13 +895,6 @@ function CloudflareSection() {
             </dd>
             <dt className="text-faint">Account</dt>
             <dd>{data?.account?.name ?? '–'}</dd>
-            <dt className="text-faint">Worker</dt>
-            <dd className="flex min-w-0 items-center gap-2">
-              <span className="truncate">{data?.worker?.name ? `${data.worker.name}${data.worker.subdomain ? ` (${data.worker.name}.${data.worker.subdomain}.workers.dev)` : ''}` : '–'}</span>
-              <button type="button" className="shrink-0 text-xs font-medium text-primary-text hover:underline" onClick={() => run('detect', () => post('/admin/cloudflare/detect').then(() => cf.refetch()), 'Worker detected')}>
-                {busy === 'detect' ? 'Detecting…' : 'Detect again'}
-              </button>
-            </dd>
             <dt className="text-faint">D1 database</dt>
             <dd className="truncate font-mono text-xs">{data?.worker?.d1Id ?? '–'}</dd>
           </dl>

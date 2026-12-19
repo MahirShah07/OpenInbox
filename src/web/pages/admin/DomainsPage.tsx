@@ -9,7 +9,7 @@ import { runDomainSetup } from '../../lib/domain-setup';
 import { PROVIDER_INFO } from '../../../shared/constants';
 import type { DomainInfo, DomainSetupStep, MailboxAdmin, ProviderInfo, SenderLogo, ZoneInspection } from '../../lib/types';
 import { Button, IconButton } from '../../components/ui/button';
-import { Checkbox, Field, Input, Select } from '../../components/ui/form';
+import { Checkbox, CustomSelect, Field, Input, Select } from '../../components/ui/form';
 import { Alert, Card, EmptyState, IconTile, PageHeader, PageSpinner } from '../../components/ui/misc';
 import { ConfirmDialog, Dialog, Menu, MenuItem } from '../../components/ui/overlay';
 
@@ -212,27 +212,24 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
 
       <div className="grid gap-x-6 gap-y-[18px] border-t border-border px-5 pt-[18px] pb-5 md:grid-cols-2">
         <Field label="Send through" hint="Others are used as fallbacks when it reaches its limit.">
-          <Select value={d.providerId ?? ''} onChange={(e) => run('provider', () => patch(`/admin/domains/${d.id}`, { providerId: e.target.value ? Number(e.target.value) : null }).then(onChanged), 'Saved')}>
-            <option value="">The default provider</option>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
+          <CustomSelect
+            value={String(d.providerId ?? '')}
+            onChange={(v) => run('provider', () => patch(`/admin/domains/${d.id}`, { providerId: v ? Number(v) : null }).then(onChanged), 'Saved')}
+            options={[
+              { value: '', label: 'The default provider' },
+              ...providers.map((p) => ({ value: String(p.id), label: p.name })),
+            ]}
+          />
         </Field>
         <Field label="Catch-all" hint="Mail to addresses that don't exist goes here instead of being rejected. Catch-alls attract spam.">
-          <Select
-            value={d.catchAllMailboxId ?? ''}
-            onChange={(e) => run('catchall', () => patch(`/admin/domains/${d.id}`, { catchAllMailboxId: e.target.value ? Number(e.target.value) : null }).then(onChanged), 'Catch-all updated')}
-          >
-            <option value="">Off: reject unknown addresses</option>
-            {mailboxes.map((m) => (
-              <option key={m.id} value={m.id}>
-                Deliver to {m.address}
-              </option>
-            ))}
-          </Select>
+          <CustomSelect
+            value={String(d.catchAllMailboxId ?? '')}
+            onChange={(v) => run('catchall', () => patch(`/admin/domains/${d.id}`, { catchAllMailboxId: v ? Number(v) : null }).then(onChanged), 'Catch-all updated')}
+            options={[
+              { value: '', label: 'Off: reject unknown addresses' },
+              ...mailboxes.map((m) => ({ value: String(m.id), label: `Deliver to ${m.address}` })),
+            ]}
+          />
         </Field>
         <Field label="Use your own address for the web app" hint="Cloudflare creates the DNS record and certificate. The workers.dev address keeps working.">
           {d.appHostname ? (
