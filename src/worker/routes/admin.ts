@@ -79,7 +79,7 @@ import { deleteBlobs } from '../services/threads';
 import { forwardDestinations } from '../services/forwarding';
 import { Cloudflare, cfFromEnv, DEFAULT_CF_API } from '../cloudflare/client';
 import { checkPermissions, listZones, verifyToken, zoneAccess } from '../cloudflare/token';
-import { createDestination, deleteDestination, disableRule, listDestinations, listRules } from '../cloudflare/email-routing';
+import { createDestination, deleteDestination, disableRule, ensureAddressRule, listDestinations, listRules, removeAddressRule } from '../cloudflare/email-routing';
 import { R2S3Store, type R2Config } from '../storage/r2';
 import { TrueNasBlobStore, type TrueNasDbConfig } from '../storage/truenas';
 import { detectWorker } from '../cloudflare/workers';
@@ -137,9 +137,28 @@ admin.delete('/users/:id', async (c) => {
 
 admin.get('/mailboxes', async (c) => c.json(await listMailboxesAdmin(c.env.DB)));
 
+async function syncCfAddressRule(c: { env: AppBindings['Bindings'] }, address: string, op: 'ensure' | 'remove'): Promise<void> {
+  try {
+    const settings = await loadSettings(c.env.DB);
+    if (!settings.cfWorkerName) return;
+    const cf = await cfFromEnv(c.env, settings);
+    if (!cf) return;
+    const domain = address.split('@')[1]?.toLowerCase();
+    if (!domain) return;
+    const d = await first<{ zone_id: string }>(c.env.DB, 'SELECT zone_id FROM domains WHERE name = ?', domain);
+    if (!d?.zone_id) return;
+    if (op === 'ensure') await ensureAddressRule(cf, d.zone_id, address, settings.cfWorkerName);
+    else await removeAddressRule(cf, d.zone_id, address);
+  } catch {
+    // Best-effort Cloudflare Email Routing sync; mailbox/alias creation still succeeds.
+  }
+}
+
 admin.post('/mailboxes', async (c) => {
   const input = await body(c, createMailboxSchema);
   const id = await createMailbox(c.env.DB, input);
+  const m = await getMailbox(c.env.DB, id);
+  await syncCfAddressRule(c, m.address, 'ensure');
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'mailbox.created', target: String(id), details: { localPart: input.localPart }, ip: clientIp(c) });
   return c.json({ id });
 });
@@ -160,6 +179,7 @@ admin.delete('/mailboxes/:id', async (c) => {
   const m = await getMailbox(c.env.DB, id);
   if (c.req.query('confirm') !== m.address) throw badRequest(`Type the address (${m.address}) to confirm deleting the mailbox and all its mail.`);
   const raws = await deleteMailbox(c.env.DB, id);
+  await syncCfAddressRule(c, m.address, 'remove');
   await deleteBlobs(c.env, await settingsOf(c), [...raws.d1.map((k) => ({ raw_key: k, raw_store: 'd1' as const })), ...raws.r2.map((k) => ({ raw_key: k, raw_store: 'r2' as const }))]);
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'mailbox.deleted', target: m.address, ip: clientIp(c) });
   return c.json({ ok: true });
@@ -168,12 +188,16 @@ admin.delete('/mailboxes/:id', async (c) => {
 admin.post('/mailboxes/:id/aliases', async (c) => {
   const { localPart, domainId } = await body(c, aliasSchema);
   const address = await addAlias(c.env.DB, intParam(c, 'id'), localPart, domainId);
+  await syncCfAddressRule(c, address, 'ensure');
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'alias.created', target: address, ip: clientIp(c) });
   return c.json({ address });
 });
 
 admin.delete('/mailboxes/:id/aliases/:aliasId', async (c) => {
-  await removeAlias(c.env.DB, intParam(c, 'id'), intParam(c, 'aliasId'));
+  const aliasId = intParam(c, 'aliasId');
+  const row = await first<{ address: string }>(c.env.DB, 'SELECT address FROM addresses WHERE id = ?', aliasId);
+  await removeAlias(c.env.DB, intParam(c, 'id'), aliasId);
+  if (row?.address) await syncCfAddressRule(c, row.address, 'remove');
   return c.json({ ok: true });
 });
 
@@ -533,6 +557,19 @@ admin.post('/storage/test', async (c) => {
   } catch (e) {
     return c.json({ ok: false, message: errorMessage(e) });
   }
+});
+
+const M365_EXCHANGE_CER_B64 =
+  'MIIDJDCCAgygAwIBAgIQTuFWpoQnUpZAoUejoXXLRDANBgkqhkiG9w0BAQsFADAlMSMwIQYDVQQDDBpPcGVuSW5ib3gtTWFpbC1FeGNoYW5nZUFwcDAeFw0yNjEyMTkwNzQyMDFaFw0yODEyMTkwNzUyMDFaMCUxIzAhBgNVBAMMGk9wZW5JbmJveC1NYWlsLUV4Y2hhbmdlQXBwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxL9V/rXFLgc7HJGfs8+/ZX9RIrOkR51hSig2gMXV2q8Lo/Oh0Y0ttvJURtbxseb8cz0GutF1hmXG1BPY9afpMJqB/mlzbS7WopqPrRUwyuVw/YsCe4geUZLyZ1nbp+62IP0TQNU7Knw1zmN1PoJ2N6h7VMJ4cF6QROAhvLguuwTtPUxFx7AXx2B7GAoL7017IfPfTOUAJRfabEcg+6LJm8gZcFZs7oKg+SjDBxYggqqNjlVFp2YEu04H0YLP6f8BNRZ+OPDeU/G/wSD04S26zm9IktcED3q1zpvfzkAi4r8q/l5KgBo2/24Jx1NrSFn2AX3lcP5zjWeEK/IFhmOZRQIDAQABo1AwTjAOBgNVHQ8BAf8EBAMCBaAwHQYDVR0lBBYwFAYIKwYBBQUHAwIGCCsGAQUFBwMBMB0GA1UdDgQWBBT7I1tkrWQm8gTTELE+tozaNQawOTANBgkqhkiG9w0BAQsFAAOCAQEAbx1mZSurDtRgsTAKxHkZ2Ws/nEvKyjdZco0Xv1rjRYc0FpqXrPlw2AS6GT1bIsvcRg5QsesaeArQkQjadBowf0s76aJP1sv/oO9bCVG/lUI08ZiFjeTpz8xMbPHVNTjtHz7DPD3GWLBGY2uVGVpjZahd4SY67vf4+/oF4eq2cZrIRU6xEpWg/CG9tY8g29dleldzQAAvXyKUxJuBDYzPMGk7c96HBXYoikRLx3KtL/r8WX3OtlgasYo3h+Zey9+X6o3NjWtVcE2vQ30a86UI/kgmiHjBVhcXkv2HjXY2B7a5LDAp4q9jVacAHOWFRfj1zuakRGPBrEwMyeUaZDwsXA==';
+
+admin.get('/m365/cert', (c) => {
+  const bytes = Uint8Array.from(atob(M365_EXCHANGE_CER_B64), (ch) => ch.charCodeAt(0));
+  return new Response(bytes, {
+    headers: {
+      'Content-Type': 'application/pkix-cert',
+      'Content-Disposition': 'attachment; filename="openinbox-exchange.cer"',
+    },
+  });
 });
 
 admin.post('/storage/truenas', async (c) => {

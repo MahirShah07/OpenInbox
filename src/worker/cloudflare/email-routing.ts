@@ -102,6 +102,48 @@ export async function disableRule(cf: Cloudflare, zoneId: string, rule: RoutingR
   await cf.request('PUT', `/zones/${zoneId}/email/routing/rules/${id}`, { ...rule, enabled: false });
 }
 
+// Ensures a literal Cloudflare Email Routing rule exists for a single address, routing only
+// created emails to the OpenInbox Worker.
+export async function ensureAddressRule(cf: Cloudflare, zoneId: string, address: string, worker: string): Promise<void> {
+  const addr = address.trim().toLowerCase();
+  const rules = await listRules(cf, zoneId).catch(() => []);
+  const existing = rules.find((r) =>
+    r.matchers.some((m) => m.type === 'literal' && m.field === 'to' && m.value?.toLowerCase() === addr),
+  );
+  if (existing) {
+    if (!existing.enabled || !existing.actions.some((a) => a.type === 'worker' && a.value?.includes(worker))) {
+      const id = existing.id ?? existing.tag;
+      if (id) {
+        await cf.request('PUT', `/zones/${zoneId}/email/routing/rules/${id}`, {
+          name: `OpenInbox: ${addr}`,
+          enabled: true,
+          matchers: [{ type: 'literal', field: 'to', value: addr }],
+          actions: [{ type: 'worker', value: [worker] }],
+        });
+      }
+    }
+    return;
+  }
+  await cf.request('POST', `/zones/${zoneId}/email/routing/rules`, {
+    name: `OpenInbox: ${addr}`,
+    enabled: true,
+    matchers: [{ type: 'literal', field: 'to', value: addr }],
+    actions: [{ type: 'worker', value: [worker] }],
+  });
+}
+
+export async function removeAddressRule(cf: Cloudflare, zoneId: string, address: string): Promise<void> {
+  const addr = address.trim().toLowerCase();
+  const rules = await listRules(cf, zoneId).catch(() => []);
+  const existing = rules.find((r) =>
+    r.matchers.some((m) => m.type === 'literal' && m.field === 'to' && m.value?.toLowerCase() === addr),
+  );
+  const id = existing?.id ?? existing?.tag;
+  if (id) {
+    await cf.request('DELETE', `/zones/${zoneId}/email/routing/rules/${id}`).catch(() => undefined);
+  }
+}
+
 export interface DestinationAddress {
   id?: string;
   tag?: string;

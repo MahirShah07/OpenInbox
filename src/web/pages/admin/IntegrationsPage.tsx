@@ -40,18 +40,90 @@ function ProviderMark({ type, size = 38 }: { type: ProviderType; size?: number }
   );
 }
 
+function M365SetupGuide({ open, onClose }: { open: boolean; onClose: () => void }) {
+  if (!open) return null;
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Microsoft 365 (OpenInbox-Mail) Setup Guide"
+      description="Complete step-by-step guide for connecting Entra ID + Exchange Online app-only automation."
+      footer={
+        <>
+          <a
+            href="/api/admin/m365/cert"
+            download="openinbox-exchange.cer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-border px-3 text-[13px] font-medium hover:bg-surface-2"
+          >
+            Download .cer Certificate
+          </a>
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      <ol className="space-y-3 text-[13px] leading-relaxed text-muted">
+        <li>
+          <b className="font-semibold text-fg">1. Create App Registration:</b> Open{' '}
+          <a href="https://entra.microsoft.com" target="_blank" rel="noreferrer" className="font-medium text-primary-text underline">
+            Entra Admin Center
+          </a>{' '}
+          → <b>App registrations</b> → <b>New registration</b> (e.g. <code>OpenInbox-Mail</code>). Copy the <b>Directory (tenant) ID</b> and <b>Application (client) ID</b>.
+        </li>
+        <li>
+          <b className="font-semibold text-fg">2. Add Application Permissions (NOT Delegated):</b> Go to <b>API permissions → + Add a permission</b>:
+          <ul className="mt-1 list-disc pl-5">
+            <li><b>Microsoft Graph → Application permissions:</b> <code>Mail.Send</code>, <code>Mail.ReadWrite</code>, <code>User.Read.All</code></li>
+            <li><b>APIs my organization uses → Office 365 Exchange Online → Application permissions:</b> <code>Exchange.ManageAsApp</code></li>
+          </ul>
+          Click <b>Grant admin consent</b> for your organization.
+        </li>
+        <li>
+          <b className="font-semibold text-fg">3. Assign Exchange Administrator Role:</b> Go to <b>Entra ID → Roles &amp; admins → Exchange Administrator → + Add assignments</b> and select <code>OpenInbox-Mail</code>.
+        </li>
+        <li>
+          <b className="font-semibold text-fg">4. Upload Certificate &amp; Create Client Secret:</b>
+          <ul className="mt-1 list-disc pl-5">
+            <li>Click <b>Download .cer Certificate</b> below, then upload it under <b>Certificates &amp; secrets → Certificates</b>.</li>
+            <li>Under <b>Client secrets → + New client secret</b>, create a 24-month secret, copy its <b>Value</b>, and enter its expiry date here for automatic reminders.</li>
+          </ul>
+        </li>
+        <li>
+          <b className="font-semibold text-fg">5. Connect &amp; Verify Domains:</b> Any custom domain verified in Entra ID (such as <code>reekhav.com</code>, <code>mahirshah.dev</code>, or <code>jyot.co.in</code>) works. Existing MX records stay untouched unless changed in Cloudflare DNS.
+        </li>
+      </ol>
+    </Dialog>
+  );
+}
+
 function ProvidersSection() {
   const providers = useQuery({ queryKey: ['admin', 'providers'], queryFn: () => get<ProviderInfo[]>('/admin/providers') });
   const domains = useQuery({ queryKey: ['admin', 'domains'], queryFn: () => get<{ id: number; name: string }[]>('/admin/domains') });
   const [connect, setConnect] = useState<ProviderType | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const invalidate = useInvalidate();
   const refresh = () => invalidate(['admin', 'providers'], ['admin', 'overview'], ['admin', 'domains']);
   const totalDomains = domains.data?.length ?? 0;
   return (
     <section className="flex flex-col gap-3">
-      <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <h2 className="text-sm font-semibold">Sending providers</h2>
-        <p className="text-[12.5px] text-muted text-pretty">Cloudflare receives your mail; a provider sends it. Tried in fallback order when one hits its limit or fails.</p>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h2 className="text-sm font-semibold">Sending providers</h2>
+          <p className="text-[12.5px] text-muted text-pretty">Cloudflare receives your mail; a provider sends it. Tried in fallback order when one hits its limit or fails.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <a
+            href="/api/admin/m365/cert"
+            download="openinbox-exchange.cer"
+            className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-border px-2.5 text-xs font-medium hover:bg-surface-2"
+          >
+            Download .cer
+          </a>
+          <Button size="xs" onClick={() => setGuideOpen(true)}>
+            M365 Setup Guide
+          </Button>
+        </div>
       </div>
       {providers.isLoading ? <PageSpinner /> : providers.data?.map((p) => <ProviderCard key={p.id} provider={p} onChanged={refresh} />)}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -94,6 +166,7 @@ function ProvidersSection() {
           }}
         />
       )}
+      <M365SetupGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
     </section>
   );
 }
@@ -347,7 +420,7 @@ function credentialFields(type: ProviderType) {
       { key: 'clientSecret', label: 'Client secret value', placeholder: '', secret: true },
       { key: 'defaultSender', label: 'Default sender mailbox', placeholder: 'admin@reekhav.com' },
       { key: 'secretExpiry', label: 'Secret expiry reminder (YYYY-MM-DD)', placeholder: '2028-12-19' },
-      { key: 'automationApiUrl', label: 'Auto-alias bridge URL (optional)', placeholder: 'https://mail-api.mahirshah.dev' },
+      { key: 'automationApiUrl', label: 'Auto-alias bridge URL (optional)', placeholder: 'https://backend.mahirshah.dev' },
     ];
   if (type === 'smtp')
     return [
@@ -460,6 +533,14 @@ function ConnectDialog({ type, onClose, onConnected }: { type: ProviderType; onC
               </a>
             )}
           </p>
+          {type === 'microsoft365' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs">
+              <span className="text-muted">Upload this certificate in Entra ID → Certificates &amp; secrets → Certificates:</span>
+              <a href="/api/admin/m365/cert" download="openinbox-exchange.cer" className="font-medium text-primary-text underline">
+                Download .cer Certificate
+              </a>
+            </div>
+          )}
           <div className="grid gap-3.5 sm:grid-cols-2">
             {fields.map((f) => (
               <Field key={f.key} label={f.label} id={f.key} className={cn(fields.length === 1 && 'sm:col-span-2')}>
@@ -694,7 +775,7 @@ function StorageSection() {
   const [bucket, setBucket] = useState('openinbox-mail');
   const [keyId, setKeyId] = useState('');
   const [secret, setSecret] = useState('');
-  const [tnUrl, setTnUrl] = useState('https://mail-api.mahirshah.dev/api/storage');
+  const [tnUrl, setTnUrl] = useState('https://backend.mahirshah.dev/api/storage');
   const [tnKey, setTnKey] = useState('');
   const [selectedTab, setSelectedTab] = useState<'text' | 'truenas' | 'r2'>('text');
   const { run, busy } = useAction();
@@ -714,7 +795,7 @@ function StorageSection() {
         <CardHeader
           icon={<HardDrive />}
           title="Attachment storage"
-          description={s?.mode === 'truenas' ? 'TrueNAS DB storage is on' : s?.mode === 'r2' ? 'R2 attachments are on' : 'Text-only mode'}
+          description={s?.mode === 'truenas' ? 'Postgres DB storage is on' : s?.mode === 'r2' ? 'R2 attachments are on' : 'Text-only mode'}
         />
         {storage.isLoading ? (
           <PageSpinner />
@@ -726,19 +807,19 @@ function StorageSection() {
                 onChange={(mode) => {
                   setSelectedTab(mode);
                   if (mode === 'text' || (mode === 'r2' && s?.configured) || (mode === 'truenas' && s?.truenasConfigured)) {
-                    run('mode', () => post('/admin/storage/mode', { mode }).then(refresh), mode === 'truenas' ? 'TrueNAS DB storage on' : mode === 'r2' ? 'R2 attachments on' : 'Text-only mode on');
+                    run('mode', () => post('/admin/storage/mode', { mode }).then(refresh), mode === 'truenas' ? 'Postgres DB storage on' : mode === 'r2' ? 'R2 attachments on' : 'Text-only mode on');
                   }
                 }}
                 options={[
                   { value: 'text', label: 'Text-only' },
-                  { value: 'truenas', label: 'TrueNAS DB' },
+                  { value: 'truenas', label: 'Postgres DB' },
                   { value: 'r2', label: 'R2' },
                 ]}
               />
             </div>
             <p className="text-[13px] leading-relaxed text-muted text-pretty">
               {selectedTab === 'truenas'
-                ? 'Store full emails & attachments (up to 25 MB) directly in your TrueNAS Postgres database — no Cloudflare R2 payment method required.'
+                ? 'Store full emails & attachments (up to 25 MB) directly in your Postgres DB (or MongoDB-compatible storage API) — no Cloudflare R2 payment method required.'
                 : selectedTab === 'r2'
                   ? `New mail is kept in full in the R2 bucket "${s?.bucket ?? bucket}". You can attach files when composing.`
                   : "Message text is stored in D1. Attachments are listed but not kept (except on small messages), and you can't attach files when composing."}
@@ -759,7 +840,7 @@ function StorageSection() {
                             const r = await post<{ ok: boolean; message?: string }>('/admin/storage/truenas/test');
                             if (!r.ok) throw new Error(r.message);
                           },
-                          'TrueNAS DB works',
+                          'Postgres DB works',
                         )
                       }
                     >
@@ -778,15 +859,15 @@ function StorageSection() {
                           setTnKey('');
                           refresh();
                         }),
-                      'TrueNAS DB attachments enabled',
+                      'Postgres DB attachments enabled',
                     );
                   }}
                 >
-                  <Input value={tnUrl} onChange={(e) => setTnUrl(e.target.value)} placeholder="https://mail-api.mahirshah.dev/api/storage" className="font-mono text-xs" required />
-                  <Input type="password" value={tnKey} onChange={(e) => setTnKey(e.target.value)} placeholder="TrueNAS Storage API Key" required />
+                  <Input value={tnUrl} onChange={(e) => setTnUrl(e.target.value)} placeholder="https://backend.mahirshah.dev/api/storage" className="font-mono text-xs" required />
+                  <Input type="password" value={tnKey} onChange={(e) => setTnKey(e.target.value)} placeholder="Postgres Storage API Key" required />
                   <div>
                     <Button type="submit" variant="primary" loading={busy === 'tn-connect'}>
-                      Connect TrueNAS DB &amp; turn on
+                      Connect Postgres DB &amp; turn on
                     </Button>
                   </div>
                 </form>
