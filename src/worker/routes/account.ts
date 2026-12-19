@@ -18,7 +18,14 @@ account.patch('/', async (c) => {
   const user = currentUser(c);
   const input = await body(c, profileSchema);
   const prefs = input.preferences ? JSON.stringify({ ...user.preferences, ...input.preferences }).slice(0, 10_000) : null;
-  await run(c.env.DB, 'UPDATE users SET name = COALESCE(?, name), preferences = COALESCE(?, preferences) WHERE id = ?', input.name ?? null, prefs, user.id);
+  await run(
+    c.env.DB,
+    'UPDATE users SET name = COALESCE(?, name), avatar_url = COALESCE(?, avatar_url), preferences = COALESCE(?, preferences) WHERE id = ?',
+    input.name ?? null,
+    input.avatarUrl !== undefined ? input.avatarUrl : null,
+    prefs,
+    user.id,
+  );
   return c.json({ ok: true });
 });
 

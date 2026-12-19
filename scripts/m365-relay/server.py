@@ -494,6 +494,25 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send_json(502, {"ok": False, "address": addr, "error": str(e)})
 
+        if self.path == "/api/mailbox/setup-forward":
+            addr = (body.get("address") or "").strip().lower()
+            forward_to = (body.get("forwardTo") or "").strip().lower()
+            keep_copy = bool(body.get("keepCopy", True))
+            if not addr or not forward_to:
+                return self._send_json(400, {"error": "address and forwardTo required"})
+            try:
+                res = exo_invoke(
+                    "Set-Mailbox",
+                    {
+                        "Identity": addr,
+                        "ForwardingSmtpAddress": f"smtp:{forward_to}",
+                        "DeliverToMailboxAndForward": keep_copy,
+                    },
+                )
+                return self._send_json(200, {"ok": True, "address": addr, "forwardTo": forward_to, "keepCopy": keep_copy, "exo": res})
+            except Exception as e:
+                return self._send_json(502, {"ok": False, "address": addr, "error": str(e)})
+
         return self._send_json(404, {"error": "Not found"})
 
     def log_message(self, format, *args):

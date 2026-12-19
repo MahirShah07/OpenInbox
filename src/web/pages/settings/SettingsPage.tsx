@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
-import { CalendarClock, Download, Forward, Funnel, MonitorSmartphone, Palette, PenLine, ShieldCheck, Tag, UserRound } from 'lucide-react';
+import { CalendarClock, Forward, Funnel, MonitorSmartphone, Palette, PenLine, ShieldCheck, Tag, UserRound } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { AppearanceSettings, DevicesSettings, ProfileSettings, SecuritySettings } from './AccountSettings';
 import { MAIL_SECTIONS, MailboxSettings, type MailSection } from './MailboxSettings';
@@ -17,7 +17,6 @@ const MAIL_ICONS: Record<MailSection, typeof UserRound> = {
   forwarding: Forward,
   labels: Tag,
   filters: Funnel,
-  'import-export': Download,
 };
 
 export default function SettingsPage() {

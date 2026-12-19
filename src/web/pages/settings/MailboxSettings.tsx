@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { zipSync } from 'fflate';
-import { CalendarClock, Download, FileUp, Funnel, PenLine, Plus, Tag, Trash, Forward } from 'lucide-react';
-import { del, get, patch, post, put, api, errorText } from '../../lib/api';
+import { CalendarClock, Funnel, PenLine, Plus, Tag, Trash, Forward } from 'lucide-react';
+import { del, get, patch, post, put } from '../../lib/api';
 import { useAction, useInvalidate } from '../../lib/hooks';
 import { cleanSignature } from '../../lib/sanitize';
-import { cn, downloadBlob } from '../../lib/utils';
+import { cn } from '../../lib/utils';
 import { LABEL_COLORS } from '../../../shared/constants';
 import type { Label, Mailbox } from '../../lib/types';
 import { Button } from '../../components/ui/button';
-import { Checkbox, Field, Input, Select, Switch, Textarea } from '../../components/ui/form';
+import { Checkbox, Field, Input, SegmentedControl, Select, Switch, Textarea } from '../../components/ui/form';
 import { Alert, Card, CardHeader, EmptyState, PageHeader, PageSpinner } from '../../components/ui/misc';
 import { Dialog } from '../../components/ui/overlay';
 import { labelChip, labelDot } from '../mail/labels';
@@ -31,15 +30,14 @@ interface Filter {
   enabled: boolean;
 }
 
-export type MailSection = 'signature' | 'auto-reply' | 'forwarding' | 'labels' | 'filters' | 'import-export';
+export type MailSection = 'signature' | 'auto-reply' | 'forwarding' | 'labels' | 'filters';
 
 export const MAIL_SECTIONS: { id: MailSection; label: string; description: string }[] = [
   { id: 'signature', label: 'Signature', description: 'Your sender name and the signature added to new messages and replies.' },
   { id: 'auto-reply', label: 'Auto-reply', description: "Answer incoming mail automatically, for example while you're away. Each sender gets it at most once every 4 days; mailing lists never do." },
-  { id: 'forwarding', label: 'Forwarding', description: 'Keep a copy here and forward every message to another address. Forwarding goes through Cloudflare, not your sending quota.' },
+  { id: 'forwarding', label: 'Forwarding', description: 'Keep a copy here and forward every message to another address.' },
   { id: 'labels', label: 'Labels', description: 'Organize conversations. Filters can apply labels automatically.' },
   { id: 'filters', label: 'Filters', description: 'Rules applied to new mail as it arrives, in order.' },
-  { id: 'import-export', label: 'Import & export', description: 'Bring mail from another account as .eml files, or download everything in this inbox as a zip of .eml files.' },
 ];
 
 // One mail section for one inbox. The inbox comes from ?inbox= so the choice survives switching
@@ -73,7 +71,6 @@ export function MailboxSettings({ section }: { section: MailSection }) {
       {section === 'forwarding' && <Forwarding box={box} key={box.id} />}
       {section === 'labels' && <Labels box={box} key={box.id} />}
       {section === 'filters' && <Filters box={box} key={box.id} />}
-      {section === 'import-export' && <ImportExport box={box} key={box.id} />}
     </div>
   );
 }
@@ -98,25 +95,50 @@ function useBoxSettings(box: Mailbox, watchPending = false) {
 
 function Signature({ box }: { box: Mailbox }) {
   const { s, setS, save, busy } = useBoxSettings(box);
+  const [sigMode, setSigMode] = useState<'html' | 'text'>(() => (s?.signature && /<[a-z][\s\S]*>/i.test(s.signature) ? 'html' : 'text'));
   if (!s) return <PageSpinner />;
+  const onSave = () => {
+    const val = sigMode === 'html' ? cleanSignature(s.signature) : s.signature.replace(/<[^>]+>/g, '');
+    save('sig', { signature: val }, 'Saved');
+  };
   return (
     <Card>
-      <CardHeader icon={<PenLine className="h-5 w-5" />} title="Name and signature" description={box.canSend ? undefined : 'You can read this inbox but not send from it.'} />
+      <CardHeader icon={<PenLine className="h-5 w-5" />} title="Name and signature" description={box.canSend ? 'Sender name is managed by your admin.' : 'You can read this inbox but not send from it.'} />
       <div className="space-y-4 p-5">
-        <Field label="Sender name">
-          <Input value={s.displayName} onChange={(e) => setS({ ...s, displayName: e.target.value })} disabled={!box.canSend} />
+        <Field label="Sender name" hint="Fixed by your administrator.">
+          <Input value={s.displayName} disabled />
         </Field>
-        <Field label="Signature" hint="Plain text or HTML, such as a signature from a generator. Tables, images, links and styles are kept; scripts and positioning are removed.">
-          <Textarea value={s.signature} onChange={(e) => setS({ ...s, signature: e.target.value })} rows={4} className="font-mono text-[13px]" disabled={!box.canSend} />
+        <Field
+          label="Signature"
+          hint={sigMode === 'html' ? 'HTML signature. Tables, images, links and styles are kept; scripts are removed.' : 'Plain text signature appended to outgoing messages.'}
+        >
+          <div className="mb-2 flex">
+            <SegmentedControl
+              value={sigMode}
+              onChange={(v) => setSigMode(v as 'html' | 'text')}
+              options={[
+                { value: 'text', label: 'Plain Text' },
+                { value: 'html', label: 'HTML' },
+              ]}
+            />
+          </div>
+          <Textarea
+            value={s.signature}
+            onChange={(e) => setS({ ...s, signature: e.target.value })}
+            rows={4}
+            className={cn(sigMode === 'html' && 'font-mono text-[13px]')}
+            placeholder={sigMode === 'html' ? '<p>Best regards,<br>Support Team</p>' : 'Best regards,\nSupport Team'}
+            disabled={!box.canSend}
+          />
         </Field>
-        {s.signature && (
+        {s.signature && sigMode === 'html' && (
           <div>
             <div className="mb-1.5 text-[12.5px] font-medium">Preview</div>
             <div className="rounded-lg border border-border bg-surface-2 p-3 text-[13px]" dangerouslySetInnerHTML={{ __html: cleanSignature(s.signature) }} />
           </div>
         )}
         <div className="flex justify-end">
-          <Button variant="primary" disabled={!box.canSend} loading={busy === 'sig'} onClick={() => save('sig', { displayName: s.displayName, signature: cleanSignature(s.signature) }, 'Saved')}>
+          <Button variant="primary" disabled={!box.canSend} loading={busy === 'sig'} onClick={onSave}>
             Save
           </Button>
         </div>
@@ -127,9 +149,14 @@ function Signature({ box }: { box: Mailbox }) {
 
 function AutoReply({ box }: { box: Mailbox }) {
   const { s, setS, save, busy } = useBoxSettings(box);
+  const [replyMode, setReplyMode] = useState<'text' | 'html'>(() => (s?.autoReply?.body && /<[a-z][\s\S]*>/i.test(s.autoReply.body) ? 'html' : 'text'));
   if (!s) return <PageSpinner />;
   const reply = s.autoReply ?? { enabled: false, subject: '', body: '' };
   const toLocal = (ms?: number | null) => (ms ? new Date(ms - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '');
+  const onSave = () => {
+    const body = replyMode === 'html' ? cleanSignature(reply.body) : reply.body.replace(/<[^>]+>/g, '');
+    save('auto', { autoReply: { ...reply, body } }, reply.enabled ? 'Auto-reply is on' : 'Saved');
+  };
   return (
     <Card>
       <CardHeader
@@ -142,9 +169,31 @@ function AutoReply({ box }: { box: Mailbox }) {
         <Field label="Subject" hint="Leave empty to use “Re: <their subject>”.">
           <Input value={reply.subject} onChange={(e) => setS({ ...s, autoReply: { ...reply, subject: e.target.value } })} />
         </Field>
-        <Field label="Message">
-          <Textarea value={reply.body} onChange={(e) => setS({ ...s, autoReply: { ...reply, body: e.target.value } })} rows={4} placeholder="Thanks for your email. I'm away until Monday and will reply when I'm back." />
+        <Field label="Message" hint={replyMode === 'html' ? 'HTML auto-reply body.' : 'Plain text auto-reply body.'}>
+          <div className="mb-2 flex">
+            <SegmentedControl
+              value={replyMode}
+              onChange={(v) => setReplyMode(v as 'text' | 'html')}
+              options={[
+                { value: 'text', label: 'Plain Text' },
+                { value: 'html', label: 'HTML' },
+              ]}
+            />
+          </div>
+          <Textarea
+            value={reply.body}
+            onChange={(e) => setS({ ...s, autoReply: { ...reply, body: e.target.value } })}
+            rows={4}
+            className={cn(replyMode === 'html' && 'font-mono text-[13px]')}
+            placeholder={replyMode === 'html' ? "<p>Thanks for your email. I'm away until Monday.</p>" : "Thanks for your email. I'm away until Monday and will reply when I'm back."}
+          />
         </Field>
+        {reply.body && replyMode === 'html' && (
+          <div>
+            <div className="mb-1.5 text-[12.5px] font-medium">Preview</div>
+            <div className="rounded-lg border border-border bg-surface-2 p-3 text-[13px]" dangerouslySetInnerHTML={{ __html: cleanSignature(reply.body) }} />
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Start (optional)">
             <Input type="datetime-local" value={toLocal(reply.startAt)} onChange={(e) => setS({ ...s, autoReply: { ...reply, startAt: e.target.value ? new Date(e.target.value).getTime() : null } })} />
@@ -155,7 +204,7 @@ function AutoReply({ box }: { box: Mailbox }) {
         </div>
         <p className="text-xs text-muted">Auto-replies are sent through your sending provider and count toward its limits.</p>
         <div className="flex justify-end">
-          <Button variant="primary" disabled={!box.canSend} loading={busy === 'auto'} onClick={() => save('auto', { autoReply: { ...reply, body: reply.body } }, reply.enabled ? 'Auto-reply is on' : 'Saved')}>
+          <Button variant="primary" disabled={!box.canSend} loading={busy === 'auto'} onClick={onSave}>
             Save
           </Button>
         </div>
@@ -375,78 +424,5 @@ function FilterDialog({ box, filter, onClose, onSaved }: { box: Mailbox; filter:
         </div>
       </div>
     </Dialog>
-  );
-}
-
-function ImportExport({ box }: { box: Mailbox }) {
-  const [progress, setProgress] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const invalidate = useInvalidate();
-
-  const importFiles = async (files: FileList) => {
-    setError('');
-    let done = 0;
-    let dupes = 0;
-    for (const file of Array.from(files)) {
-      setProgress(`Importing ${done + 1} of ${files.length}…`);
-      try {
-        const r = await api<{ status: string }>(`/mailboxes/${box.id}/import`, { raw: file, headers: { 'Content-Type': 'message/rfc822' } });
-        if (r.status === 'duplicate') dupes++;
-      } catch (e) {
-        setError(`${file.name}: ${errorText(e)}`);
-      }
-      done++;
-    }
-    setProgress(`Imported ${done - dupes} message${done - dupes === 1 ? '' : 's'}${dupes ? ` (${dupes} already here)` : ''} into Archive.`);
-    invalidate(['threads'], ['mailboxes']);
-  };
-
-  const exportAll = async () => {
-    setError('');
-    const files: Record<string, Uint8Array> = {};
-    let after = 0;
-    let count = 0;
-    try {
-      for (;;) {
-        const page = await get<{ messages: { id: number; subject: string; sent_at: number }[]; next: number | null }>(`/mailboxes/${box.id}/export?after=${after}`);
-        for (const m of page.messages) {
-          setProgress(`Downloading message ${++count}…`);
-          const res = await fetch(`/api/messages/${m.id}/raw`, { credentials: 'same-origin' });
-          if (!res.ok) continue;
-          const date = new Date(m.sent_at).toISOString().slice(0, 10);
-          const name = `${date}-${m.id}-${(m.subject || 'message').replace(/[^\w -]+/g, '').trim().slice(0, 50)}.eml`;
-          files[name] = new Uint8Array(await res.arrayBuffer());
-        }
-        if (!page.next) break;
-        after = page.next;
-      }
-      setProgress('Creating zip…');
-      const zip = zipSync(files, { level: 6 });
-      downloadBlob(new Blob([zip as BlobPart], { type: 'application/zip' }), `${box.address}-${new Date().toISOString().slice(0, 10)}.zip`);
-      setProgress(`Exported ${count} messages.`);
-    } catch (e) {
-      setError(errorText(e));
-      setProgress(null);
-    }
-  };
-
-  return (
-    <Card>
-      <CardHeader icon={<Download className="h-5 w-5" />} title="Your mail as .eml files" description="Imported messages go to Archive." />
-      <div className="space-y-4 p-5">
-        {error && <Alert tone="danger">{error}</Alert>}
-        {progress && <Alert tone="neutral">{progress}</Alert>}
-        <div className="flex flex-wrap gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface-2 px-3.5 py-2 text-sm font-medium hover:bg-surface-3">
-            <FileUp className="h-4 w-4" /> Import .eml files
-            <input type="file" accept=".eml,message/rfc822" multiple hidden onChange={(e) => e.target.files && importFiles(e.target.files)} />
-          </label>
-          <Button icon={<Download className="h-4 w-4" />} onClick={exportAll}>
-            Export as zip
-          </Button>
-        </div>
-        <p className="text-xs text-muted">The export runs in your browser, one message at a time, so it works on the free plan for any size of inbox.</p>
-      </div>
-    </Card>
   );
 }

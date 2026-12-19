@@ -25,6 +25,7 @@ export interface UserRow {
   totp_enabled: number;
   totp_last_step: number;
   recovery_codes: string | null;
+  avatar_url?: string;
   preferences: string;
   created_at: number;
   last_login_at: number | null;
@@ -92,6 +93,7 @@ export interface UserSummary {
   id: number;
   email: string;
   name: string;
+  avatarUrl?: string;
   role: Role;
   status: 'active' | 'disabled';
   totpEnabled: boolean;
@@ -111,6 +113,7 @@ export async function listUsers(db: D1Database): Promise<UserSummary[]> {
     id: u.id,
     email: u.email,
     name: u.name,
+    avatarUrl: u.avatar_url ?? '',
     role: u.role,
     status: u.status,
     totpEnabled: !!u.totp_enabled,
@@ -176,7 +179,7 @@ export async function updateUser(
   env: Env,
   actor: SessionUser,
   id: number,
-  patch: { name?: string; role?: 'admin' | 'member'; status?: 'active' | 'disabled'; email?: string },
+  patch: { name?: string; role?: 'admin' | 'member'; status?: 'active' | 'disabled'; email?: string; avatarUrl?: string },
   ip: string,
 ): Promise<void> {
   const u = await getUser(env.DB, id);
@@ -185,11 +188,12 @@ export async function updateUser(
   const email = patch.email?.trim().toLowerCase() ?? u.email;
   try {
     await env.DB.batch([
-      env.DB.prepare('UPDATE users SET name = ?, role = ?, status = ?, email = ? WHERE id = ?').bind(
+      env.DB.prepare('UPDATE users SET name = ?, role = ?, status = ?, email = ?, avatar_url = ? WHERE id = ?').bind(
         patch.name?.trim() ?? u.name,
         patch.role ?? u.role,
         patch.status ?? u.status,
         email,
+        patch.avatarUrl !== undefined ? patch.avatarUrl : (u.avatar_url ?? ''),
         id,
       ),
       ...(patch.status === 'disabled' ? [env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id)] : []),

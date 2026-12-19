@@ -194,11 +194,10 @@ export function MailSidebar({
                 <Group
                   key={m.id}
                   title={m.address}
-                  icon={m.kind === 'shared' ? <UsersRound /> : <AtSign />}
+                  icon={m.logoUrl ? <img src={m.logoUrl} alt="" className="h-5 w-5 rounded-[6px] object-cover" /> : m.kind === 'shared' ? <UsersRound /> : <AtSign />}
                   open={!collapsed[key]}
                   onToggle={() => toggle(key)}
                   unread={m.unread.inbox}
-                  badge={m.kind === 'shared' ? <span className="shrink-0 rounded-[5px] bg-surface-2 px-1.5 py-px text-[10.5px] font-medium text-faint">Shared</span> : undefined}
                 >
                   {folders(m, key)}
                 </Group>
@@ -224,7 +223,7 @@ export function MailSidebar({
         </NavLink>
       </div>
       <div className="flex items-center gap-2.5 border-t border-border px-3 pt-2.5 pb-[max(env(safe-area-inset-bottom),12px)] md:hidden">
-        <Avatar name={user?.name ?? ''} address={user?.email ?? ''} size={32} />
+        <Avatar name={user?.name ?? ''} address={user?.email ?? ''} logo={user?.avatarUrl} size={32} />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-[13.5px] font-semibold">{user?.name}</div>
           <div className="truncate text-xs text-muted">{user?.email}</div>
@@ -233,6 +232,99 @@ export function MailSidebar({
           <Settings className="h-[18px] w-[18px]" />
         </NavLink>
       </div>
+    </div>
+  );
+}
+
+export function MailCollapsedRail({
+  mailboxes,
+  current,
+  view,
+  onCompose,
+  onExpand,
+}: {
+  mailboxes: Mailbox[];
+  current: string;
+  view: string;
+  onCompose: () => void;
+  onExpand: () => void;
+}) {
+  return (
+    <div className="flex h-full flex-col items-center gap-1.5 py-2.5 px-1.5">
+      <button
+        type="button"
+        onClick={onExpand}
+        title="Expand sidebar"
+        aria-label="Expand sidebar"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+      >
+        <PanelLeftClose className="h-4 w-4 rotate-180" />
+      </button>
+      <button
+        type="button"
+        onClick={onCompose}
+        title="Compose (C)"
+        aria-label="Compose"
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-primary text-primary-fg shadow-card transition-transform hover:scale-105 hover:bg-primary-hover"
+      >
+        <SquarePen className="h-4 w-4" />
+      </button>
+      <div className="my-0.5 h-px w-6 bg-border" />
+      <nav className="scroll-thin flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-0.5">
+        {FOLDERS.map((f) => {
+          const active = view === f.view;
+          return (
+            <NavLink
+              key={f.view}
+              to={`/mail/${current}/${f.view}`}
+              title={f.label}
+              aria-label={f.label}
+              className={cn(
+                'grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors',
+                active ? 'bg-primary-soft text-primary-text' : 'text-muted hover:bg-surface-2 hover:text-fg',
+              )}
+            >
+              <f.Icon className="h-4 w-4" />
+            </NavLink>
+          );
+        })}
+        {mailboxes.length > 1 && (
+          <>
+            <div className="my-1 h-px w-6 bg-border" />
+            {mailboxes.map((m) => {
+              const active = current === String(m.id);
+              return (
+                <NavLink
+                  key={m.id}
+                  to={`/mail/${m.id}/inbox`}
+                  title={m.address}
+                  aria-label={m.address}
+                  className={cn(
+                    'grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors',
+                    active ? 'ring-2 ring-primary bg-primary-soft text-primary-text' : 'text-muted hover:bg-surface-2 hover:text-fg',
+                  )}
+                >
+                  {m.logoUrl ? (
+                    <img src={m.logoUrl} alt="" className="h-5 w-5 rounded-[5px] object-cover" />
+                  ) : m.kind === 'shared' ? (
+                    <UsersRound className="h-4 w-4" />
+                  ) : (
+                    <AtSign className="h-4 w-4" />
+                  )}
+                </NavLink>
+              );
+            })}
+          </>
+        )}
+      </nav>
+      <NavLink
+        to="/settings"
+        title="Settings"
+        aria-label="Settings"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+      >
+        <Settings className="h-4 w-4" />
+      </NavLink>
     </div>
   );
 }

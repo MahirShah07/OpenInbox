@@ -20,6 +20,7 @@ interface SessionRow {
   last_seen_at: number;
   email: string;
   name: string;
+  avatar_url?: string;
   role: Role;
   status: string;
   must_change_password: number;
@@ -64,7 +65,7 @@ export async function loadSession(c: Context<AppBindings>): Promise<{ user: Sess
   if (!token || token.length > 100) return null;
   const id = await sha256Hex(token);
   const row = await c.env.DB.prepare(
-    `SELECT s.id, s.user_id, s.mfa_pending, s.expires_at, s.last_seen_at, u.email, u.name, u.role, u.status,
+    `SELECT s.id, s.user_id, s.mfa_pending, s.expires_at, s.last_seen_at, u.email, u.name, u.avatar_url, u.role, u.status,
             u.must_change_password, u.totp_enabled, u.preferences
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
   )
@@ -87,6 +88,7 @@ export async function loadSession(c: Context<AppBindings>): Promise<{ user: Sess
       id: row.user_id,
       email: row.email,
       name: row.name,
+      avatarUrl: row.avatar_url ?? '',
       role: row.role,
       mustChangePassword: !!row.must_change_password,
       totpEnabled: !!row.totp_enabled,

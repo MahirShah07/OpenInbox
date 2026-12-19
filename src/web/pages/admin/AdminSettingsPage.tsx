@@ -4,7 +4,7 @@ import { Ban, Key, Plus, Settings, X } from 'lucide-react';
 import { del, get, patch, post } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
-import { useTheme, type Theme } from '../../lib/theme';
+import { useTheme, usePrimaryColor, PRIMARY_COLORS, type Theme } from '../../lib/theme';
 import { Button, IconButton } from '../../components/ui/button';
 import { CustomSelect, Field, Input, SegmentedControl } from '../../components/ui/form';
 import { Alert, Card, CardHeader, PageHeader, PageSpinner, StatusPill } from '../../components/ui/misc';
@@ -52,6 +52,7 @@ function GeneralSettings() {
   const q = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => get<InstanceSettings>('/admin/settings') });
   const [s, setS] = useState<InstanceSettings | null>(null);
   const [theme, setTheme] = useTheme();
+  const [primaryColor, setPrimaryColor] = usePrimaryColor();
   const { run, busy } = useAction();
   const invalidate = useInvalidate();
   useEffect(() => {
@@ -120,16 +121,40 @@ function GeneralSettings() {
             ]}
           />
         </Field>
-        <Field label="Appearance theme" hint="Switch between Light, Dark, or follow your OS setting.">
-          <SegmentedControl
-            value={theme}
-            onChange={(v) => setTheme(v as Theme)}
-            options={[
-              { value: 'light', label: 'Light' },
-              { value: 'dark', label: 'Dark' },
-              { value: 'system', label: 'System' },
-            ]}
-          />
+        <Field label="Appearance" hint="Default theme mode and primary accent colour.">
+          <div className="flex flex-col gap-3">
+            <SegmentedControl
+              value={theme}
+              onChange={(v) => setTheme(v as Theme)}
+              options={[
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+                { value: 'system', label: 'System' },
+              ]}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              {PRIMARY_COLORS.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  title={c.name}
+                  aria-label={c.name}
+                  onClick={() => setPrimaryColor(c.value)}
+                  style={{ background: c.value }}
+                  className={`h-6 w-6 rounded-full transition-transform hover:scale-110 ${primaryColor.toLowerCase() === c.value ? 'ring-2 ring-fg ring-offset-2 ring-offset-surface' : ''}`}
+                />
+              ))}
+              <label className="ml-1 flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-2 py-1 text-xs text-muted hover:text-fg">
+                <input
+                  type="color"
+                  value={primaryColor}
+                  onChange={(e) => setPrimaryColor(e.target.value)}
+                  className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                />
+                <span>Custom</span>
+              </label>
+            </div>
+          </div>
         </Field>
       </div>
       <div className="flex justify-end border-t border-border px-5 py-3">

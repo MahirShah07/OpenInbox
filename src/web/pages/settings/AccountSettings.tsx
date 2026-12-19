@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { renderSVG } from 'uqr';
-import { Bell, KeyRound, Laptop, Monitor, Moon, Shield, Sun, Trash } from 'lucide-react';
+import { Bell, ImageUp, KeyRound, Laptop, Monitor, Moon, Shield, Sun, Trash } from 'lucide-react';
 import { del, get, patch, post, errorText } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useAction } from '../../lib/hooks';
@@ -10,8 +10,9 @@ import { useTheme } from '../../lib/theme';
 import { storageGet, storageSet } from '../../lib/utils';
 import { Button } from '../../components/ui/button';
 import { Field, Input, PasswordInput, SegmentedControl, Switch } from '../../components/ui/form';
-import { Alert, Badge, Card, CardHeader, CopyButton, PageHeader } from '../../components/ui/misc';
+import { Alert, Avatar, Badge, Card, CardHeader, CopyButton, PageHeader } from '../../components/ui/misc';
 import { Dialog } from '../../components/ui/overlay';
+import { ImageCropperModal } from '../../components/ImageCropperModal';
 import { PasswordStrength } from '../../components/PasswordStrength';
 
 // Each section is its own page in the settings sidebar.
@@ -56,11 +57,23 @@ function Profile() {
   const user = useUser();
   const refresh = useRefreshSession();
   const [name, setName] = useState(user?.name ?? '');
+  const [cropOpen, setCropOpen] = useState(false);
   const { run, busy } = useAction();
   return (
     <Card>
       <CardHeader title="Profile" />
       <div className="space-y-4 p-5">
+        <div className="flex items-center gap-4">
+          <Avatar name={user?.name ?? ''} address={user?.email ?? ''} logo={user?.avatarUrl} size={56} />
+          <div className="flex flex-col gap-1">
+            <div className="text-[13px] font-medium">Profile photo</div>
+            <div>
+              <Button type="button" size="sm" icon={<ImageUp className="h-3.5 w-3.5" />} loading={busy === 'avatar'} onClick={() => setCropOpen(true)}>
+                {user?.avatarUrl ? 'Change photo' : 'Upload photo'}
+              </Button>
+            </div>
+          </div>
+        </div>
         <Field label="Name">
           <Input value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
@@ -68,11 +81,22 @@ function Profile() {
           <Input value={user?.email ?? ''} disabled />
         </Field>
         <div className="flex justify-end">
-          <Button variant="primary" loading={!!busy} onClick={() => run('save', () => patch('/account', { name }).then(refresh), 'Saved')}>
+          <Button variant="primary" loading={busy === 'save'} onClick={() => run('save', () => patch('/account', { name }).then(refresh), 'Saved')}>
             Save
           </Button>
         </div>
       </div>
+      <ImageCropperModal
+        open={cropOpen}
+        title="Crop profile photo"
+        shape="circle"
+        initialUrl={user?.avatarUrl}
+        onClose={() => setCropOpen(false)}
+        onSave={(dataUrl) => {
+          setCropOpen(false);
+          run('avatar', () => patch('/account', { avatarUrl: dataUrl }).then(refresh), dataUrl ? 'Photo updated' : 'Photo removed');
+        }}
+      />
     </Card>
   );
 }

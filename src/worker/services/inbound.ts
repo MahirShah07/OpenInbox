@@ -33,7 +33,12 @@ export interface Recipient {
 }
 
 export async function resolveRecipient(db: D1Database, rcpt: string): Promise<Recipient | null> {
-  const address = normalizeAddress(rcpt);
+  let address = normalizeAddress(rcpt);
+  // Decode single-mailbox forwarding aliases: fwd+<local>--<domain>@<routing-domain> -> <local>@<domain>
+  const fwdMatch = /^fwd\+([^@]+)--([^@]+)@/.exec(address);
+  if (fwdMatch) {
+    address = normalizeAddress(`${fwdMatch[1]}@${fwdMatch[2]}`);
+  }
   const exact = await first<{ mailbox_id: number }>(db, 'SELECT mailbox_id FROM addresses WHERE address = ?', address);
   if (exact) return { mailboxId: exact.mailbox_id, address, via: 'exact' };
   const base = stripPlusTag(address);

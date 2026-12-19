@@ -6,6 +6,7 @@ export interface SessionUser {
   id: number;
   email: string;
   name: string;
+  avatarUrl?: string;
   role: Role;
   mustChangePassword: boolean;
   totpEnabled: boolean;

@@ -1,12 +1,13 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, AtSign, ChevronRight, Inbox, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowLeft, AtSign, ChevronRight, ImageUp, Inbox, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
 import { del, get, patch, post, put, errorText } from '../../lib/api';
 import { num } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
 import { cn } from '../../lib/utils';
 import type { DomainInfo, MailboxAdmin, UserSummary } from '../../lib/types';
+import { ImageCropperModal } from '../../components/ImageCropperModal';
 import { Button, IconButton } from '../../components/ui/button';
 import { AddressInput, ChoiceCards, Field, Input, SegmentedControl, Switch, Tick } from '../../components/ui/form';
 import { Alert, Avatar, Card, CardHeader, EmptyState, PageHeader, PageSpinner } from '../../components/ui/misc';
@@ -28,6 +29,28 @@ function useDomains() {
 function useRefresh() {
   const invalidate = useInvalidate();
   return () => invalidate(['admin', 'mailboxes'], ['admin', 'users'], ['mailboxes'], ['admin', 'overview']);
+}
+
+function LogoUploadButton({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" size="sm" icon={<ImageUp className="h-3.5 w-3.5" />} onClick={() => setOpen(true)}>
+        Upload
+      </Button>
+      <ImageCropperModal
+        open={open}
+        title="Crop mailbox logo"
+        shape="rounded"
+        initialUrl={value}
+        onClose={() => setOpen(false)}
+        onSave={(dataUrl) => {
+          onChange(dataUrl);
+          setOpen(false);
+        }}
+      />
+    </>
+  );
 }
 
 function TypeChip({ kind }: { kind: MailboxAdmin['kind'] }) {
@@ -224,10 +247,11 @@ function CreateInboxDialog({ domains, onClose, onCreated }: { domains: DomainInf
         <Field label="Display name" id="dn" hint="The sender name on mail sent from this inbox.">
           <Input id="dn" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Acme Support" />
         </Field>
-        <Field label="Mailbox logo URL (optional)" id="logo-new" hint="Image URL sent automatically in outgoing emails from this inbox.">
+        <Field label="Mailbox logo (optional)" id="logo-new" hint="Upload & crop any image format in-browser, or paste an image URL.">
           <div className="flex items-center gap-2.5">
-            <Input id="logo-new" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://mahirshah.dev/logo.png" />
-            {logoUrl && <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-contain" />}
+            {logoUrl && <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover" />}
+            <Input id="logo-new" value={logoUrl.startsWith('data:') ? 'Cropped image ready' : logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://mahirshah.dev/logo.png" />
+            <LogoUploadButton value={logoUrl} onChange={setLogoUrl} />
           </div>
         </Field>
         <Field label="Type" hint="Shared inboxes add assignment and internal notes for teams.">
@@ -301,10 +325,11 @@ function InboxDetail({ mailbox, domains }: { mailbox: MailboxAdmin; domains: Dom
               <Field label="Display name" id="mdn" hint="The sender name on mail sent from this inbox.">
                 <Input id="mdn" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
               </Field>
-              <Field label="Mailbox logo URL (optional)" id="mlogo" className="sm:col-span-2" hint="Image URL sent automatically in outgoing emails from this inbox.">
+              <Field label="Mailbox logo (optional)" id="mlogo" className="sm:col-span-2" hint="Upload & crop any image format in-browser, or paste an image URL.">
                 <div className="flex items-center gap-2.5">
-                  <Input id="mlogo" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://mahirshah.dev/logo.png" />
-                  {logoUrl && <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-contain" />}
+                  {logoUrl && <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover" />}
+                  <Input id="mlogo" value={logoUrl.startsWith('data:') ? 'Cropped image ready' : logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://mahirshah.dev/logo.png" />
+                  <LogoUploadButton value={logoUrl} onChange={setLogoUrl} />
                 </div>
               </Field>
               <Field label="Type" className="sm:col-span-2">

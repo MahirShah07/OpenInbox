@@ -112,12 +112,12 @@ export function AppShell() {
           className="w-[264px]"
           trigger={({ onClick, open }) => (
             <button type="button" onClick={onClick} className={cn('rounded-full transition-shadow', open && 'ring-2 ring-[var(--ring)] ring-offset-2 ring-offset-bg')} aria-label="Account menu">
-              <Avatar name={user?.name ?? ''} address={user?.email ?? ''} size={30} />
+              <Avatar name={user?.name ?? ''} address={user?.email ?? ''} logo={user?.avatarUrl} size={30} />
             </button>
           )}
         >
           <div className="flex items-center gap-2.5 px-2 pt-2 pb-2.5">
-            <Avatar name={user?.name ?? ''} address={user?.email ?? ''} size={34} />
+            <Avatar name={user?.name ?? ''} address={user?.email ?? ''} logo={user?.avatarUrl} size={34} />
             <div className="min-w-0 leading-snug">
               <div className="truncate text-[13px] font-semibold">{user?.name}</div>
               <div className="truncate text-xs text-muted">{user?.email}</div>

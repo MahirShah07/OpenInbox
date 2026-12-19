@@ -309,6 +309,53 @@ admin.patch('/domains/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+admin.post('/domains/:id/setup-single-forward', async (c) => {
+  const id = intParam(c, 'id');
+  const d = await getDomain(c.env.DB, id);
+  const { email: rawEmail } = await c.req.json<{ email: string }>();
+  const email = (rawEmail ?? '').trim().toLowerCase();
+  if (!email || !email.endsWith(`@${d.name}`)) throw badRequest(`Email must belong to @${d.name}.`);
+  const local = email.split('@')[0];
+
+  // Ensure mailbox exists in OpenInbox for this address.
+  let addrRow = await first<{ mailbox_id: number }>(c.env.DB, 'SELECT mailbox_id FROM addresses WHERE address = ?', email);
+  if (!addrRow) {
+    const mbId = newId();
+    const now = Date.now();
+    await c.env.DB.batch([
+      c.env.DB.prepare('INSERT INTO mailboxes (id, domain_id, address, display_name, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(mbId, id, email, local, 'personal', now),
+      c.env.DB.prepare('INSERT INTO addresses (id, mailbox_id, domain_id, address, is_primary, created_at) VALUES (?, ?, ?, ?, 1, ?)').bind(newId(), mbId, id, email, now),
+      c.env.DB.prepare('INSERT INTO mailbox_members (mailbox_id, user_id, can_send) VALUES (?, ?, 1)').bind(mbId, currentUser(c).id),
+    ]);
+    addrRow = { mailbox_id: mbId };
+  }
+
+  // Pick active Cloudflare-routed domain (preferring another active domain like mahirshah.dev if MX on d.name is M365).
+  const settings = await settingsOf(c);
+  const appHost = settings.appUrl ? new URL(settings.appUrl).hostname.replace(/^mail\./, '') : 'mahirshah.dev';
+  const forwardTarget = `fwd+${local}--${d.name}@${appHost}`;
+
+  // Configure single-mailbox forwarding in M365 Exchange Online without touching domain MX records.
+  const m365Row = await first<{ config_enc: string }>(c.env.DB, "SELECT config_enc FROM providers WHERE type = 'microsoft365' AND enabled = 1 LIMIT 1");
+  if (!m365Row) throw badRequest('Microsoft 365 provider is not connected.');
+  const { decryptJson } = await import('../lib/crypto');
+  const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string }>(c.env, m365Row.config_enc);
+  const apiUrl = (m365Cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
+  const res = await fetch(`${apiUrl}/api/mailbox/setup-forward`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(m365Cfg.automationApiKey ? { Authorization: `Bearer ${m365Cfg.automationApiKey}` } : {}),
+    },
+    body: JSON.stringify({ address: email, forwardTo: forwardTarget, keepCopy: true }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!res.ok || !data.ok) throw badRequest(data.error || `Relay returned HTTP ${res.status}`);
+
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'domain.single_forward', target: `${email} -> ${forwardTarget}`, ip: clientIp(c) });
+  return c.json({ ok: true, email, forwardTarget, mailboxId: addrRow.mailbox_id });
+});
+
 admin.post('/domains/:id/app-domain', async (c) => {
   const { subdomain } = await body(c, appDomainSchema);
   const hostname = await attachAppDomain(c.env, await settingsOf(c), intParam(c, 'id'), subdomain);

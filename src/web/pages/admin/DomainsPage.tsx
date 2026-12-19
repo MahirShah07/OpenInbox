@@ -13,6 +13,73 @@ import { Checkbox, CustomSelect, Field, Input, Select } from '../../components/u
 import { Alert, Card, EmptyState, IconTile, PageHeader, PageSpinner } from '../../components/ui/misc';
 import { ConfirmDialog, Dialog, Menu, MenuItem } from '../../components/ui/overlay';
 
+function SingleForwardDialog({ domain, onClose, onDone }: { domain: DomainInfo; onClose: () => void; onDone: () => void }) {
+  const [email, setEmail] = useState(`mahir.shah@${domain.name}`);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<{ email: string; forwardTarget: string } | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const r = await post<{ ok: boolean; email: string; forwardTarget: string }>(`/admin/domains/${domain.id}/setup-single-forward`, { email });
+      setResult(r);
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onClose={onClose} title={`Forward one email on ${domain.name}`} size="sm">
+      <form onSubmit={submit} className="space-y-4">
+        <Alert tone="neutral">
+          Existing Microsoft 365 MX records on <b>{domain.name}</b> will <b>not</b> be modified, so all other @{domain.name} mailboxes keep working normally.
+        </Alert>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href={`https://dash.cloudflare.com/?to=/:account/${domain.name}/dns/records`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 text-xs font-medium text-fg hover:bg-surface-3"
+          >
+            Open Cloudflare DNS <ExternalLink className="h-3 w-3" />
+          </a>
+          <a
+            href={`https://dash.cloudflare.com/?to=/:account/${domain.name}/email/routing/overview`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 text-xs font-medium text-fg hover:bg-surface-3"
+          >
+            Open Cloudflare Email Routing <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+        <Field label="Email address to forward into OpenInbox" hint={`Only this @${domain.name} address will forward to OpenInbox.`}>
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder={`user@${domain.name}`} />
+        </Field>
+        {error && <Alert tone="danger">{error}</Alert>}
+        {result && (
+          <Alert tone="success">
+            Forwarding active: <b>{result.email}</b> → <code className="text-xs">{result.forwardTarget}</code> → OpenInbox.
+          </Alert>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={onClose}>
+            Close
+          </Button>
+          <Button type="submit" variant="primary" loading={busy}>
+            Setup forwarding
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 export function DomainsPage() {
   const domains = useQuery({ queryKey: ['admin', 'domains'], queryFn: () => get<DomainInfo[]>('/admin/domains') });
   const mailboxes = useQuery({ queryKey: ['admin', 'mailboxes'], queryFn: () => get<MailboxAdmin[]>('/admin/mailboxes') });
@@ -26,7 +93,7 @@ export function DomainsPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Domains"
-        description="Domains in your Cloudflare account that receive mail here. Everything is set up through the Cloudflare API, and you can re-run or repair setup from this page at any time."
+        description="Domains configured for email routing and delivery. DNS checks and per-email forwarding can be managed here without affecting existing mailboxes."
         actions={
           <Button variant="primary" icon={<Plus className="h-[15px] w-[15px]" />} onClick={() => setAdding(true)}>
             Add a domain
@@ -100,8 +167,7 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
   const { run, busy } = useAction();
   const [steps, setSteps] = useState<DomainSetupStep[] | null>(null);
   const [running, setRunning] = useState(false);
-  const [appDomain, setAppDomain] = useState(false);
-  const [logoOpen, setLogoOpen] = useState(false);
+  const [forwardOpen, setForwardOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
   const health = d.health;
@@ -120,7 +186,7 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
   // Sending is verified per provider; the domain sends once any provider has verified it, or once a
   // provider that has no domain API (Cloudflare, SMTP) is connected.
   const sending = providers.flatMap((p) => p.domains.filter((x) => x.domainId === d.id));
-  const noDomainApi = providers.some((p) => !PROVIDER_INFO[p.type].hasDomainApi);
+  const noDomainApi = providers.some((p) => !PROVIDER_INFO[p.type].hasDomainApi || p.type === 'microsoft365');
   const sendState = sending.some((x) => x.status === 'verified') ? 'ok' : sending.some((x) => x.status === 'pending') ? 'pending' : noDomainApi ? 'ok' : 'off';
   const issues = health?.items.filter((h) => h.status !== 'ok') ?? [];
   const errors = issues.filter((h) => h.status === 'error');
@@ -231,32 +297,27 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
             ]}
           />
         </Field>
-        <Field label="Use your own address for the web app" hint="Cloudflare creates the DNS record and certificate. The workers.dev address keeps working.">
-          {d.appHostname ? (
-            <div className="flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[13px]">
-              <a href={`https://${d.appHostname}`} target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-1.5 truncate hover:underline">
-                {d.appHostname}
-                <ExternalLink className="h-3 w-3 shrink-0 text-faint" />
-              </a>
-              <span className="flex items-center gap-[5px] text-xs font-medium text-success">
-                <Lock className="h-3 w-3" />
-                Active
-              </span>
-            </div>
-          ) : (
-            <div>
-              <Button size="sm" onClick={() => setAppDomain(true)}>
-                Use mail.{d.name}
-              </Button>
-            </div>
-          )}
-        </Field>
-        <Field label="Sender logo" hint="Shown next to your mail in mail apps that support BIMI.">
-          <div className="flex items-center gap-2.5">
-            {d.logoUpdatedAt && <img src={`/api/bimi/${d.name}/logo-${d.logoUpdatedAt}.svg`} alt="" className="h-9 w-9 rounded-md border border-border bg-white object-contain" />}
-            <Button size="sm" icon={d.logoUpdatedAt ? undefined : <ImageUp />} onClick={() => setLogoOpen(true)}>
-              {d.logoUpdatedAt ? 'Change' : 'Add a logo'}
+        <Field label="Cloudflare DNS & single-email forwarding" hint="Set up forwarding for one email ID without modifying existing Microsoft 365 MX records.">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => setForwardOpen(true)}>
+              Forward one email
             </Button>
+            <a
+              href={`https://dash.cloudflare.com/?to=/:account/${d.name}/dns/records`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-muted hover:text-fg"
+            >
+              Cloudflare DNS <ExternalLink className="h-3 w-3" />
+            </a>
+            <a
+              href={`https://dash.cloudflare.com/?to=/:account/${d.name}/email/routing/overview`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-muted hover:text-fg"
+            >
+              Email Routing <ExternalLink className="h-3 w-3" />
+            </a>
           </div>
         </Field>
         <Field label="Addresses that bypass OpenInbox" hint="Mail to these keeps going to its existing Email Routing rule.">
@@ -282,21 +343,11 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
           )}
         </Field>
       </div>
-      {logoOpen && (
-        <SenderLogoDialog
+      {forwardOpen && (
+        <SingleForwardDialog
           domain={d}
-          onClose={() => {
-            setLogoOpen(false);
-            onChanged();
-          }}
-        />
-      )}
-      {appDomain && (
-        <AppDomainDialog
-          domain={d}
-          onClose={() => setAppDomain(false)}
+          onClose={() => setForwardOpen(false)}
           onDone={() => {
-            setAppDomain(false);
             onChanged();
           }}
         />

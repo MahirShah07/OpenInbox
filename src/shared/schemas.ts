@@ -36,6 +36,7 @@ export const passwordChangeSchema = z.object({ current: z.string().max(256).defa
 
 export const profileSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
+  avatarUrl: z.string().trim().max(250_000).optional(),
   preferences: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -53,6 +54,7 @@ export const updateUserSchema = z.object({
   role: z.enum(['admin', 'member']).optional(),
   status: z.enum(['active', 'disabled']).optional(),
   email: z.string().trim().min(3).max(254).optional(),
+  avatarUrl: z.string().trim().max(250_000).optional(),
 });
 
 export const memberSchema = z.object({ userId: id, canSend: z.boolean().default(true) });
@@ -61,7 +63,7 @@ export const createMailboxSchema = z.object({
   localPart: z.string().trim().min(1).max(64),
   domainId: id,
   displayName: z.string().trim().max(100).default(''),
-  logoUrl: z.string().trim().max(500).default(''),
+  logoUrl: z.string().trim().max(250_000).default(''),
   kind: z.enum(['personal', 'shared']).default('personal'),
   members: z.array(memberSchema).max(200).default([]),
 });
@@ -76,7 +78,7 @@ export const autoReplySchema = z.object({
 
 export const updateMailboxSchema = z.object({
   displayName: z.string().trim().max(100).optional(),
-  logoUrl: z.string().trim().max(500).optional(),
+  logoUrl: z.string().trim().max(250_000).optional(),
   kind: z.enum(['personal', 'shared']).optional(),
   signature: z.string().max(20_000).optional(),
   autoReply: autoReplySchema.nullable().optional(),

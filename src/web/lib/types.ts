@@ -19,6 +19,7 @@ export interface SessionUser {
   id: number;
   email: string;
   name: string;
+  avatarUrl?: string;
   role: Role;
   mustChangePassword: boolean;
   totpEnabled: boolean;
@@ -188,6 +189,7 @@ export interface UserSummary {
   id: number;
   email: string;
   name: string;
+  avatarUrl?: string;
   role: Role;
   status: 'active' | 'disabled';
   totpEnabled: boolean;

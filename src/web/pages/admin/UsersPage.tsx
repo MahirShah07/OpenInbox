@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, AtSign, ChevronRight, CircleCheck, Clock, Copy, Crown, KeyRound, Minus, Search, ShieldCheck, ShieldOff, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowLeft, AtSign, ChevronRight, CircleCheck, Clock, Copy, Crown, ImageUp, KeyRound, Minus, Search, ShieldCheck, ShieldOff, UserPlus, UsersRound } from 'lucide-react';
 import { del, get, patch, post, put, errorText } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
 import { useUser } from '../../lib/session';
 import { cn, copyText } from '../../lib/utils';
 import type { DomainInfo, MailboxAdmin, UserSummary } from '../../lib/types';
+import { ImageCropperModal } from '../../components/ImageCropperModal';
 import { Button } from '../../components/ui/button';
 import { AddressInput, ChoiceCards, Field, Input, SegmentedControl, Select, Switch, Tick } from '../../components/ui/form';
 import { Alert, Avatar, Badge, Card, CardHeader, CopyButton, EmptyState, PageHeader, PageSpinner } from '../../components/ui/misc';
@@ -23,6 +24,29 @@ function useUsers() {
 function useRefresh() {
   const invalidate = useInvalidate();
   return () => invalidate(['admin', 'users'], ['admin', 'mailboxes'], ['mailboxes'], ['admin', 'overview']);
+}
+
+function UserAvatarButton({ user, onSaved }: { user: UserSummary; onSaved: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const { run, busy } = useAction();
+  return (
+    <>
+      <Button size="sm" icon={<ImageUp className="h-3.5 w-3.5" />} loading={busy === 'avatar'} onClick={() => setOpen(true)}>
+        {user.avatarUrl ? 'Change photo' : 'Upload photo'}
+      </Button>
+      <ImageCropperModal
+        open={open}
+        title={`Photo for ${user.name || user.email}`}
+        shape="circle"
+        initialUrl={user.avatarUrl}
+        onClose={() => setOpen(false)}
+        onSave={(dataUrl) => {
+          setOpen(false);
+          run('avatar', () => patch(`/admin/users/${user.id}`, { avatarUrl: dataUrl }).then(onSaved), dataUrl ? 'Photo updated' : 'Photo removed');
+        }}
+      />
+    </>
+  );
 }
 
 function RoleChip({ role }: { role: UserSummary['role'] }) {
@@ -118,7 +142,7 @@ export function UsersPage() {
             {shown.map((u) => (
               <button key={u.id} type="button" onClick={() => navigate(`/admin/users/${u.id}`)} className={cn(grid, 'min-h-[58px] w-full border-b border-border py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-surface-2')}>
                 <div className="flex min-w-0 items-center gap-3">
-                  <Avatar name={u.name} address={u.email} size={32} />
+                  <Avatar name={u.name} address={u.email} logo={u.avatarUrl} size={32} />
                   <div className="min-w-0 leading-snug">
                     <div className="flex items-center gap-1.5 truncate font-semibold">
                       <span className="truncate">{u.name || u.email}</span>
@@ -215,7 +239,7 @@ function UserDetail({ user, users }: { user: UserSummary; users: UserSummary[] }
         Users
       </Link>
       <div className="flex flex-wrap items-center gap-4">
-        <Avatar name={user.name} address={user.email} size={52} />
+        <Avatar name={user.name} address={user.email} logo={user.avatarUrl} size={52} />
         <div className="min-w-0 flex-1">
           <h1 className="flex flex-wrap items-center gap-2 text-[22px] leading-tight font-semibold tracking-[-0.02em]">
             <span className="truncate">{label}</span>
@@ -230,6 +254,7 @@ function UserDetail({ user, users }: { user: UserSummary; users: UserSummary[] }
             {user.email} · added {new Date(user.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · {user.lastLoginAt ? `last signed in ${timeAgo(user.lastLoginAt)}` : 'never signed in'}
           </p>
         </div>
+        <UserAvatarButton user={user} onSaved={refresh} />
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">

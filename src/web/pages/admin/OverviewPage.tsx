@@ -213,10 +213,10 @@ export function OverviewPage() {
           ) : (
             o.domains.map((d) => (
               <div key={d.id} className="flex items-center gap-2.5 border-b border-border px-5 py-3 text-[13px] last:border-b-0">
-                <StatusDot tone={d.status === 'active' ? (d.sendingVerified ? 'success' : 'warning') : d.status === 'error' ? 'danger' : 'warning'} />
+                <StatusDot tone={d.status === 'active' ? (d.sendingVerified || o.providers.length > 0 ? 'success' : 'warning') : d.status === 'error' ? 'danger' : 'warning'} />
                 <span className="min-w-0 flex-1 truncate font-medium">{d.name}</span>
                 <span className="text-right text-[12.5px] text-muted">
-                  {d.status === 'active' ? (d.sendingVerified ? 'Receiving and sending' : 'Receiving only') : d.status === 'error' ? 'Needs attention' : "Setup isn't finished"}
+                  {d.status === 'active' ? (d.sendingVerified || o.providers.length > 0 ? 'Receiving and sending' : 'Receiving only') : d.status === 'error' ? 'Needs attention' : "Setup isn't finished"}
                 </span>
               </div>
             ))
@@ -312,35 +312,29 @@ function Tile({ icon, label, value, sub, spark, color, bad, to }: { icon: ReactN
   );
 }
 
-function Capacity({ overview: o, usage }: { overview: Overview; usage?: CloudflareUsage }) {
+function Capacity({ overview: o }: { overview: Overview; usage?: CloudflareUsage }) {
   const navigate = useNavigate();
   const s = o.storage;
   return (
     <Card className="flex flex-col">
-      <CardHeader icon={<Database />} title="Database capacity" description="D1 free plan: 500 MB per database" />
+      <CardHeader icon={<Database />} title="Storage & database" description="Where emails and attachments are stored" />
       <div className="flex flex-col items-center px-5 pt-5 pb-3">
-        <Gauge value={s.d1Bytes ?? 0} max={s.d1Limit} label={`${bytes(s.d1Bytes)} of ${bytes(s.d1Limit)}`} />
-        {s.daysUntilFull !== null && <div className="mt-2 text-center text-xs text-faint">About {num(s.daysUntilFull)} days until full at the current rate</div>}
+        <Gauge value={s.d1Bytes ?? 0} max={s.d1Limit} label={`${bytes(s.d1Bytes)} database used`} />
       </div>
       <div className="mt-auto border-t border-border text-[13px]">
         <div className="flex items-center gap-2.5 border-b border-border px-5 py-[11px]">
           <FileText className="h-[15px] w-[15px] text-faint" />
-          <span className="flex-1">Raw .eml kept in D1</span>
+          <span className="flex-1">Mail database (SQLite / Postgres)</span>
           <span className="text-muted tabular-nums">{bytes(s.rawBytesInD1)}</span>
         </div>
         <div className="flex items-center gap-2.5 py-[9px] pr-3 pl-5">
           <HardDrive className="h-[15px] w-[15px] text-faint" />
           <span className="min-w-0 flex-1">
-            R2 storage (attachments)
-            {o.storageMode !== 'r2' && <span className="text-faint"> · Off</span>}
+            Attachment storage ({o.storageMode === 'nextcloud' ? 'Nextcloud' : o.storageMode === 'truenas' ? 'TrueNAS Postgres' : o.storageMode === 'r2' ? 'R2' : 'Database'})
           </span>
-          {o.storageMode === 'r2' ? (
-            <span className="text-muted tabular-nums">{usage?.r2 ? bytes(usage.r2.storageBytes) : 'On'}</span>
-          ) : (
-            <Button size="xs" onClick={() => navigate('/admin/integrations#storage')}>
-              Enable R2
-            </Button>
-          )}
+          <Button size="xs" onClick={() => navigate('/admin/integrations#storage')}>
+            Configure
+          </Button>
         </div>
       </div>
     </Card>
@@ -362,13 +356,13 @@ function LimitRow({ label, used, limit, sub }: { label: string; used: number; li
   );
 }
 
-function Limits({ overview: o, usage, loading, refresh, refreshing }: { overview: Overview; usage?: CloudflareUsage; loading: boolean; refresh: () => void; refreshing: boolean }) {
+function Limits({ overview: o, refresh, refreshing }: { overview: Overview; usage?: CloudflareUsage; loading: boolean; refresh: () => void; refreshing: boolean }) {
   return (
     <Card>
       <CardHeader
         icon={<GaugeIcon />}
-        title="Limits left today"
-        description="Free-tier quotas reset at 00:00 UTC."
+        title="Sending limits today"
+        description="Provider quotas reset at 00:00 UTC."
         action={
           <Button size="xs" variant="ghost" icon={<RefreshCw className={cn(refreshing && 'animate-spin')} />} onClick={refresh}>
             Refresh
@@ -394,20 +388,6 @@ function Limits({ overview: o, usage, loading, refresh, refreshing }: { overview
             sub={p.monthlyLimit !== null ? `${num(p.usedMonth)} / ${num(p.monthlyLimit)} this month` : (PROVIDER_INFO[p.type]?.freeTier ?? 'No monthly cap')}
           />
         ))}
-        {loading ? (
-          <>
-            <Skeleton className="h-10" />
-            <Skeleton className="h-10" />
-          </>
-        ) : usage?.available ? (
-          <>
-            {usage.workerRequests && <LimitRow label="Worker requests" used={usage.workerRequests.used} limit={usage.workerRequests.limit} sub={usage.workerRequests.thisApp != null ? `${num(usage.workerRequests.thisApp)} by OpenInbox · Cloudflare free plan` : 'Cloudflare free plan'} />}
-            {usage.d1RowsRead && <LimitRow label="D1 rows read" used={usage.d1RowsRead.used} limit={usage.d1RowsRead.limit} sub="Cloudflare free plan" />}
-            {usage.d1RowsWritten && <LimitRow label="D1 rows written" used={usage.d1RowsWritten.used} limit={usage.d1RowsWritten.limit} sub="Cloudflare free plan" />}
-          </>
-        ) : (
-          <div className="text-[13px] text-muted">{usage?.reason ?? 'Cloudflare usage is unavailable.'}</div>
-        )}
       </div>
     </Card>
   );

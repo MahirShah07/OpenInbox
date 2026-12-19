@@ -37,7 +37,37 @@ export function useIsDark(): boolean {
   return dark;
 }
 
+export const PRIMARY_COLORS = [
+  { name: 'Indigo', value: '#4f46e5' },
+  { name: 'Blue', value: '#2563eb' },
+  { name: 'Violet', value: '#7c3aed' },
+  { name: 'Emerald', value: '#059669' },
+  { name: 'Teal', value: '#0d9488' },
+  { name: 'Rose', value: '#e11d48' },
+  { name: 'Amber', value: '#d97706' },
+];
+
+export function applyPrimaryColor(color: string): void {
+  const c = /^#[0-9a-f]{6}$/i.test(color) ? color : '#4f46e5';
+  const root = document.documentElement;
+  root.style.setProperty('--primary', c);
+  root.style.setProperty('--primary-hover', `color-mix(in srgb, ${c} 85%, #000)`);
+  root.style.setProperty('--primary-soft', `color-mix(in srgb, ${c} 14%, transparent)`);
+  root.style.setProperty('--primary-text', c);
+  root.style.setProperty('--ring', `color-mix(in srgb, ${c} 28%, transparent)`);
+}
+
+export function usePrimaryColor(): [string, (c: string) => void] {
+  const [color, setColor] = useState<string>(() => storageGet<string>('oi.primaryColor', '#4f46e5'));
+  useEffect(() => {
+    applyPrimaryColor(color);
+    storageSet('oi.primaryColor', color);
+  }, [color]);
+  return [color, setColor];
+}
+
 // Applied before React renders, to avoid a flash of the wrong theme.
 export function initTheme(): void {
   applyTheme(storageGet<Theme>('oi.theme', 'system'));
+  applyPrimaryColor(storageGet<string>('oi.primaryColor', '#4f46e5'));
 }

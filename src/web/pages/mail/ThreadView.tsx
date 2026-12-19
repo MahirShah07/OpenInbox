@@ -580,40 +580,6 @@ function Notes({ threadId, notes, currentUserId }: { threadId: number; notes: Th
   );
 }
 
-function authOk(m: Message): boolean {
-  return m.auth.dmarc === 'pass' || (m.auth.dkim === 'pass' && m.auth.spf === 'pass');
-}
-
-function AuthBadge({ m }: { m: Message }) {
-  if (m.direction === 'out' || (!m.auth.spf && !m.auth.dkim && !m.auth.dmarc)) return null;
-  const ok = authOk(m);
-  const rows: [string, string | null][] = [
-    ['SPF', m.auth.spf],
-    ['DKIM', m.auth.dkim],
-    ['DMARC', m.auth.dmarc],
-  ];
-  return (
-    <Tooltip
-      rich
-      content={
-        <div className="flex w-44 flex-col gap-1.5">
-          {rows.map(([k, v]) => (
-            <div key={k} className="flex justify-between">
-              <span>{k}</span>
-              <span className={cn('font-semibold', v && v !== 'pass' && v !== 'none' && 'text-[oklch(0.8_0.15_60)]')}>{v ?? 'n/a'}</span>
-            </div>
-          ))}
-        </div>
-      }
-    >
-      <span tabIndex={0} className={cn('inline-flex h-5 items-center gap-1 rounded-full pr-[7px] pl-[5px] text-[11.5px] font-medium', ok ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
-        {ok ? <ShieldCheck className="h-3 w-3" /> : <TriangleAlert className="h-3 w-3" />}
-        {ok ? 'Verified sender' : 'Unverified sender'}
-      </span>
-    </Tooltip>
-  );
-}
-
 // File-type tile for attachment chips.
 function fileKind(a: Attachment): { Icon: typeof File; cls: string; label: string } {
   const ext = (a.filename.split('.').pop() ?? '').toLowerCase();
@@ -781,9 +747,6 @@ function MessageItem({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="text-sm font-semibold">{m.from.name || m.from.address}</span>
             {m.from.name && <span className="truncate text-[12.5px] text-faint max-md:hidden">{m.from.address}</span>}
-            <span onClick={(e) => e.stopPropagation()}>
-              <AuthBadge m={m} />
-            </span>
           </div>
           <button
             type="button"
