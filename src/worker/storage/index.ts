@@ -6,6 +6,7 @@ import type { AppSettings } from '../db/settings';
 import { decryptJson } from '../lib/crypto';
 import { D1BlobStore } from './d1';
 import { R2S3Store, type R2Config } from './r2';
+import { TrueNasBlobStore, type TrueNasDbConfig } from './truenas';
 
 export interface BlobStore {
   readonly kind: 'd1' | 'r2';
@@ -17,6 +18,7 @@ export interface BlobStore {
 }
 
 const r2Cache = new Map<string, R2S3Store>();
+const truenasCache = new Map<string, TrueNasBlobStore>();
 
 export async function r2Store(env: Env, settings: AppSettings): Promise<R2S3Store | null> {
   if (!settings.r2Enc) return null;
@@ -28,8 +30,22 @@ export async function r2Store(env: Env, settings: AppSettings): Promise<R2S3Stor
   return store;
 }
 
+export async function truenasStore(env: Env, settings: AppSettings): Promise<TrueNasBlobStore | null> {
+  if (!settings.truenasDbEnc) return null;
+  let store = truenasCache.get(settings.truenasDbEnc);
+  if (!store) {
+    store = new TrueNasBlobStore(await decryptJson<TrueNasDbConfig>(env, settings.truenasDbEnc));
+    truenasCache.set(settings.truenasDbEnc, store);
+  }
+  return store;
+}
+
 // The store new data is written to.
 export async function activeStore(env: Env, settings: AppSettings): Promise<BlobStore> {
+  if (settings.storageMode === 'truenas') {
+    const tn = await truenasStore(env, settings);
+    if (tn) return tn;
+  }
   if (settings.storageMode === 'r2') {
     const r2 = await r2Store(env, settings);
     if (r2) return r2;
@@ -39,8 +55,12 @@ export async function activeStore(env: Env, settings: AppSettings): Promise<Blob
 
 // The store an existing object lives in (messages remember where their raw .eml went).
 export async function storeFor(env: Env, settings: AppSettings, kind: 'd1' | 'r2'): Promise<BlobStore | null> {
-  return kind === 'r2' ? r2Store(env, settings) : new D1BlobStore(env.DB);
+  if (kind === 'r2') {
+    if (settings.storageMode === 'truenas') return (await truenasStore(env, settings)) ?? r2Store(env, settings);
+    return (await r2Store(env, settings)) ?? truenasStore(env, settings);
+  }
+  return new D1BlobStore(env.DB);
 }
 
-export { D1BlobStore, R2S3Store };
-export type { R2Config };
+export { D1BlobStore, R2S3Store, TrueNasBlobStore };
+export type { R2Config, TrueNasDbConfig };

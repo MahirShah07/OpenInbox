@@ -649,8 +649,10 @@ function CloudflareSection() {
 }
 
 interface StorageInfo {
-  mode: 'text' | 'r2';
+  mode: 'text' | 'r2' | 'truenas';
   configured: boolean;
+  truenasConfigured?: boolean;
+  truenasEndpoint?: string | null;
   bucket: string | null;
   accessKeyId: string | null;
   r2Enabled: boolean | null;
@@ -665,9 +667,16 @@ function StorageSection() {
   const [bucket, setBucket] = useState('openinbox-mail');
   const [keyId, setKeyId] = useState('');
   const [secret, setSecret] = useState('');
+  const [tnUrl, setTnUrl] = useState('http://192.168.1.16:31079/api/storage');
+  const [tnKey, setTnKey] = useState('');
+  const [selectedTab, setSelectedTab] = useState<'text' | 'truenas' | 'r2'>('text');
   const { run, busy } = useAction();
   const invalidate = useInvalidate();
   const s = storage.data;
+  useEffect(() => {
+    if (s?.mode) setSelectedTab(s.mode);
+    if (s?.truenasEndpoint) setTnUrl(s.truenasEndpoint);
+  }, [s?.mode, s?.truenasEndpoint]);
   const refresh = () => invalidate(['admin', 'storage'], ['admin', 'overview'], ['session']);
   const dash = s?.accountId ? `https://dash.cloudflare.com/${s.accountId}/r2` : 'https://dash.cloudflare.com/?to=/:account/r2';
   const link = 'inline-flex items-center gap-0.5 font-medium text-primary-text hover:underline';
@@ -675,29 +684,88 @@ function StorageSection() {
   return (
     <section id="storage" className="scroll-mt-6">
       <Card>
-        <CardHeader icon={<HardDrive />} title="Attachment storage" description={s?.mode === 'r2' ? 'Attachments are on' : 'Text-only mode'} />
+        <CardHeader
+          icon={<HardDrive />}
+          title="Attachment storage"
+          description={s?.mode === 'truenas' ? 'TrueNAS DB storage is on' : s?.mode === 'r2' ? 'R2 attachments are on' : 'Text-only mode'}
+        />
         {storage.isLoading ? (
           <PageSpinner />
         ) : (
           <div className="flex flex-col gap-4 px-5 py-[18px]">
-            {s?.configured && (
-              <div className="grid">
-                <SegmentedControl
-                  value={s.mode}
-                  onChange={(mode) => run('mode', () => post('/admin/storage/mode', { mode }).then(refresh), mode === 'r2' ? 'Attachments on' : 'Text-only mode on')}
-                  options={[
-                    { value: 'text', label: 'Text-only' },
-                    { value: 'r2', label: 'R2' },
-                  ]}
-                />
+            <div className="grid">
+              <SegmentedControl
+                value={selectedTab}
+                onChange={(mode) => {
+                  setSelectedTab(mode);
+                  if (mode === 'text' || (mode === 'r2' && s?.configured) || (mode === 'truenas' && s?.truenasConfigured)) {
+                    run('mode', () => post('/admin/storage/mode', { mode }).then(refresh), mode === 'truenas' ? 'TrueNAS DB storage on' : mode === 'r2' ? 'R2 attachments on' : 'Text-only mode on');
+                  }
+                }}
+                options={[
+                  { value: 'text', label: 'Text-only' },
+                  { value: 'truenas', label: 'TrueNAS DB' },
+                  { value: 'r2', label: 'R2' },
+                ]}
+              />
+            </div>
+            <p className="text-[13px] leading-relaxed text-muted text-pretty">
+              {selectedTab === 'truenas'
+                ? 'Store full emails & attachments (up to 25 MB) directly in your TrueNAS Postgres database — no Cloudflare R2 payment method required.'
+                : selectedTab === 'r2'
+                  ? `New mail is kept in full in the R2 bucket "${s?.bucket ?? bucket}". You can attach files when composing.`
+                  : "Message text is stored in D1. Attachments are listed but not kept (except on small messages), and you can't attach files when composing."}
+            </p>
+            {selectedTab === 'truenas' && (
+              <div className="flex flex-col gap-3 rounded-[10px] border border-border bg-surface-2 p-3.5">
+                {s?.truenasConfigured && (
+                  <div className="flex flex-wrap items-center gap-2.5 text-[12.5px]">
+                    <StatusPill tone="success">Connected</StatusPill>
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{s.truenasEndpoint}</span>
+                    <Button
+                      size="xs"
+                      loading={busy === 'tn-test'}
+                      onClick={() =>
+                        run(
+                          'tn-test',
+                          async () => {
+                            const r = await post<{ ok: boolean; message?: string }>('/admin/storage/truenas/test');
+                            if (!r.ok) throw new Error(r.message);
+                          },
+                          'TrueNAS DB works',
+                        )
+                      }
+                    >
+                      Test
+                    </Button>
+                  </div>
+                )}
+                <form
+                  className="grid gap-2.5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    run(
+                      'tn-connect',
+                      () =>
+                        post('/admin/storage/truenas', { endpointUrl: tnUrl, apiKey: tnKey }).then(() => {
+                          setTnKey('');
+                          refresh();
+                        }),
+                      'TrueNAS DB attachments enabled',
+                    );
+                  }}
+                >
+                  <Input value={tnUrl} onChange={(e) => setTnUrl(e.target.value)} placeholder="http://192.168.1.16:31079/api/storage" className="font-mono text-xs" required />
+                  <Input type="password" value={tnKey} onChange={(e) => setTnKey(e.target.value)} placeholder="TrueNAS Storage API Key" required />
+                  <div>
+                    <Button type="submit" variant="primary" loading={busy === 'tn-connect'}>
+                      Connect TrueNAS DB &amp; turn on
+                    </Button>
+                  </div>
+                </form>
               </div>
             )}
-            <p className="text-[13px] leading-relaxed text-muted text-pretty">
-              {s?.mode === 'r2'
-                ? `New mail is kept in full in the R2 bucket "${s.bucket}". You can attach files when composing.`
-                : "Message text is stored in D1. Attachments are listed but not kept (except on small messages), and you can't attach files when composing. R2's free tier includes 10 GB."}
-            </p>
-            {s?.configured && (
+            {selectedTab === 'r2' && s?.configured && (
               <div className="flex flex-wrap items-center gap-2.5 text-[12.5px]">
                 <StatusPill tone="success">Connected</StatusPill>
                 <span className="min-w-0 flex-1 truncate text-muted">
@@ -721,7 +789,7 @@ function StorageSection() {
                 </Button>
               </div>
             )}
-            <ol className="flex flex-col gap-4">
+            {selectedTab === 'r2' && <ol className="flex flex-col gap-4">
               <SetupStep n={1} title="Enable R2 on your Cloudflare account" done={s?.r2Enabled === true}>
                 R2 has a free tier (10 GB), but Cloudflare asks for a payment method before turning it on.{' '}
                 <a href={dash} target="_blank" rel="noreferrer" className={link}>
@@ -772,8 +840,8 @@ function StorageSection() {
                   </div>
                 </form>
               </SetupStep>
-            </ol>
-            <p className="text-xs text-faint text-pretty">The keys are stored encrypted in D1 and used through R2's S3 API, so redeploys never undo this. Mail that arrived in text-only mode stays text-only.</p>
+            </ol>}
+            <p className="text-xs text-faint text-pretty">The keys are stored encrypted in D1/TrueNAS DB, so redeploys never undo this. Mail that arrived in text-only mode stays text-only.</p>
           </div>
         )}
       </Card>

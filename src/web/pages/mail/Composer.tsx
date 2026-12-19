@@ -200,7 +200,7 @@ export function Composer({
   const dirty = useRef(false);
   const saving = useRef<Promise<number | undefined> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const attachmentsOn = session?.storageMode === 'r2';
+  const attachmentsOn = session?.storageMode !== 'text';
 
   const editor = useEditor({
     extensions: [StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer' } } }), SignatureBlock, Placeholder.configure({ placeholder: 'Write your message…' })],

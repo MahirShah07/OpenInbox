@@ -81,6 +81,7 @@ import { Cloudflare, cfFromEnv, DEFAULT_CF_API } from '../cloudflare/client';
 import { checkPermissions, listZones, verifyToken, zoneAccess } from '../cloudflare/token';
 import { createDestination, deleteDestination, disableRule, listDestinations, listRules } from '../cloudflare/email-routing';
 import { R2S3Store, type R2Config } from '../storage/r2';
+import { TrueNasBlobStore, type TrueNasDbConfig } from '../storage/truenas';
 import { detectWorker } from '../cloudflare/workers';
 
 export const admin = new Hono<AppBindings>();
@@ -450,7 +451,23 @@ async function r2Info(c: { env: AppBindings['Bindings'] }, settings: AppSettings
       config = null;
     }
   }
-  return { mode: settings.storageMode, configured: !!config, bucket: config?.bucket ?? null, accessKeyId: config?.accessKeyId ? `${config.accessKeyId.slice(0, 6)}…` : null };
+  let truenasEndpoint: string | null = null;
+  if (settings.truenasDbEnc) {
+    try {
+      const tn = JSON.parse(await decrypt(c.env, settings.truenasDbEnc)) as TrueNasDbConfig;
+      truenasEndpoint = tn.endpointUrl;
+    } catch {
+      truenasEndpoint = null;
+    }
+  }
+  return {
+    mode: settings.storageMode,
+    configured: !!config,
+    bucket: config?.bucket ?? null,
+    accessKeyId: config?.accessKeyId ? `${config.accessKeyId.slice(0, 6)}…` : null,
+    truenasConfigured: !!truenasEndpoint,
+    truenasEndpoint,
+  };
 }
 
 async function decryptJsonSafe(env: AppBindings['Bindings'], value: string): Promise<R2Config> {
@@ -518,11 +535,40 @@ admin.post('/storage/test', async (c) => {
   }
 });
 
+admin.post('/storage/truenas', async (c) => {
+  const bodyJson = (await c.req.json()) as { endpointUrl?: string; apiKey?: string };
+  const endpointUrl = (bodyJson.endpointUrl || '').trim();
+  const apiKey = (bodyJson.apiKey || '').trim();
+  if (!endpointUrl || !apiKey) throw badRequest('Enter TrueNAS DB endpoint URL and API key.');
+  const config: TrueNasDbConfig = { endpointUrl, apiKey };
+  try {
+    await new TrueNasBlobStore(config).selfTest();
+  } catch (e) {
+    throw new HttpError(400, 'truenas_db_test_failed', `TrueNAS DB test failed: ${errorMessage(e)}`);
+  }
+  await saveSettings(c.env.DB, { truenasDbEnc: await encryptJson(c.env, config), storageMode: 'truenas' });
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'storage.truenas_enabled', target: endpointUrl, ip: clientIp(c) });
+  return c.json({ ok: true });
+});
+
+admin.post('/storage/truenas/test', async (c) => {
+  const settings = await settingsOf(c);
+  if (!settings.truenasDbEnc) throw conflict('TrueNAS DB is not configured.');
+  try {
+    const cfg = JSON.parse(await decrypt(c.env, settings.truenasDbEnc)) as TrueNasDbConfig;
+    await new TrueNasBlobStore(cfg).selfTest();
+    return c.json({ ok: true });
+  } catch (e) {
+    return c.json({ ok: false, message: errorMessage(e) });
+  }
+});
+
 admin.post('/storage/mode', async (c) => {
   const { mode } = (await c.req.json()) as { mode?: string };
-  if (mode !== 'text' && mode !== 'r2') throw badRequest('Unknown mode.');
+  if (mode !== 'text' && mode !== 'r2' && mode !== 'truenas') throw badRequest('Unknown mode.');
   const settings = await settingsOf(c);
   if (mode === 'r2' && !settings.r2Enc) throw conflict('Connect R2 first.');
+  if (mode === 'truenas' && !settings.truenasDbEnc) throw conflict('Connect TrueNAS DB first.');
   await saveSettings(c.env.DB, { storageMode: mode });
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'storage.mode', target: mode, ip: clientIp(c) });
   return c.json({ ok: true });

@@ -26,8 +26,31 @@ SECRET_EXPIRY = os.environ.get("M365_SECRET_EXPIRY", "2028-12-19")
 RELAY_SMTP_USER = os.environ.get("RELAY_SMTP_USER", "openinbox-relay")
 RELAY_SMTP_PASS = os.environ.get("RELAY_SMTP_PASS", "")
 RELAY_API_KEY = os.environ.get("RELAY_API_KEY", "")
+PG_DSN = os.environ.get("OPENINBOX_PG_DSN", "")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "2525"))
 HTTP_PORT = int(os.environ.get("HTTP_PORT", "31079"))
+
+try:
+    import psycopg
+except ImportError:
+    psycopg = None
+
+
+def ensure_pg_table():
+    if not PG_DSN or not psycopg:
+        return
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS openinbox_attachments (
+                key TEXT PRIMARY KEY,
+                content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+                data BYTEA NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
 
 _token_lock = threading.Lock()
 _cached_token = {"value": None, "expires_at": 0.0}
@@ -213,11 +236,83 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
             return self._send_json(200, {"ok": True, "service": "openinbox-m365-relay"})
         if self.path == "/api/secret-status":
             return self._send_json(200, secret_status())
+        if self.path.startswith("/api/storage/blobs/"):
+            if not self._authorized():
+                return self._send_json(401, {"error": "Unauthorized"})
+            if not PG_DSN or not psycopg:
+                return self._send_json(503, {"error": "Postgres storage not configured"})
+            key = urllib.parse.unquote(self.path[len("/api/storage/blobs/"):])
+            with psycopg.connect(PG_DSN) as conn:
+                row = conn.execute("SELECT content_type, data FROM openinbox_attachments WHERE key = %s", (key,)).fetchone()
+            if not row:
+                return self._send_json(404, {"error": "Not found"})
+            ctype, blob = row[0], bytes(row[1])
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                start_s, _, end_s = rng[6:].partition("-")
+                start = int(start_s) if start_s else 0
+                end = int(end_s) if end_s else len(blob) - 1
+                chunk = blob[start:end + 1]
+                self.send_response(206)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(blob)}")
+                self.end_headers()
+                self.wfile.write(chunk)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(blob)))
+            self.end_headers()
+            self.wfile.write(blob)
+            return
+        return self._send_json(404, {"error": "Not found"})
+
+    def do_PUT(self):
+        if not self._authorized():
+            return self._send_json(401, {"error": "Unauthorized"})
+        if self.path.startswith("/api/storage/blobs/"):
+            if not PG_DSN or not psycopg:
+                return self._send_json(503, {"error": "Postgres storage not configured"})
+            key = urllib.parse.unquote(self.path[len("/api/storage/blobs/"):])
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            ctype = self.headers.get("Content-Type", "application/octet-stream")
+            with psycopg.connect(PG_DSN, autocommit=True) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO openinbox_attachments (key, content_type, data, size_bytes)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (key) DO UPDATE SET content_type = EXCLUDED.content_type, data = EXCLUDED.data, size_bytes = EXCLUDED.size_bytes
+                    """,
+                    (key, ctype, raw, len(raw)),
+                )
+            return self._send_json(200, {"ok": True, "key": key, "bytes": len(raw)})
+        return self._send_json(404, {"error": "Not found"})
+
+    def do_DELETE(self):
+        if not self._authorized():
+            return self._send_json(401, {"error": "Unauthorized"})
+        if self.path.startswith("/api/storage/blobs/"):
+            if not PG_DSN or not psycopg:
+                return self._send_json(503, {"error": "Postgres storage not configured"})
+            key = urllib.parse.unquote(self.path[len("/api/storage/blobs/"):])
+            with psycopg.connect(PG_DSN, autocommit=True) as conn:
+                conn.execute("DELETE FROM openinbox_attachments WHERE key = %s", (key,))
+            return self._send_json(200, {"ok": True})
         return self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):
         if not self._authorized():
             return self._send_json(401, {"error": "Unauthorized"})
+        if self.path == "/api/storage/test":
+            try:
+                ensure_pg_table()
+                with psycopg.connect(PG_DSN) as conn:
+                    cnt = conn.execute("SELECT COUNT(*) FROM openinbox_attachments").fetchone()[0]
+                return self._send_json(200, {"ok": True, "attachments": cnt})
+            except Exception as e:
+                return self._send_json(500, {"ok": False, "error": str(e)})
         length = int(self.headers.get("Content-Length", "0"))
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
