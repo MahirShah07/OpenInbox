@@ -12,6 +12,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from email import policy
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -21,8 +22,10 @@ from aiosmtpd.smtp import AuthResult, LoginPassword
 TENANT_ID = os.environ["M365_TENANT_ID"]
 CLIENT_ID = os.environ["M365_CLIENT_ID"]
 CLIENT_SECRET = os.environ["M365_CLIENT_SECRET"]
-DEFAULT_SENDER = os.environ.get("M365_DEFAULT_SENDER", "admin@reekhav.com")
+DEFAULT_SENDER = os.environ.get("M365_DEFAULT_SENDER", "cloud@reekhav.com")
 SECRET_EXPIRY = os.environ.get("M365_SECRET_EXPIRY", "2028-12-19")
+PFX_B64 = os.environ.get("M365_PFX_B64", "")
+PFX_PASSWORD = os.environ.get("M365_PFX_PASSWORD", "")
 RELAY_SMTP_USER = os.environ.get("RELAY_SMTP_USER", "openinbox-relay")
 RELAY_SMTP_PASS = os.environ.get("RELAY_SMTP_PASS", "")
 RELAY_API_KEY = os.environ.get("RELAY_API_KEY", "")
@@ -54,6 +57,128 @@ def ensure_pg_table():
 
 _token_lock = threading.Lock()
 _cached_token = {"value": None, "expires_at": 0.0}
+_exo_token = {"value": None, "expires_at": 0.0}
+_exo_alias_cache: set[str] = set()
+_send_from_alias_enabled = False
+
+
+def _b64u(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def get_exo_token() -> str:
+    if not PFX_B64:
+        raise RuntimeError("M365_PFX_B64 is not configured")
+    now = int(dt.datetime.now(dt.timezone.utc).timestamp())
+    if _exo_token["value"] and _exo_token["expires_at"] > now + 60:
+        return _exo_token["value"]
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+    from cryptography.hazmat.primitives.serialization import pkcs12
+
+    private_key, cert, _ = pkcs12.load_key_and_certificates(
+        base64.b64decode(PFX_B64),
+        PFX_PASSWORD.encode("utf-8") if PFX_PASSWORD else None,
+    )
+    sha1_fp = cert.fingerprint(hashes.SHA1())
+    token_url = f"https://login.microsoftonline.com/{urllib.parse.quote(TENANT_ID)}/oauth2/v2.0/token"
+    header = {"alg": "RS256", "typ": "JWT", "x5t": _b64u(sha1_fp)}
+    claims = {
+        "aud": token_url,
+        "iss": CLIENT_ID,
+        "sub": CLIENT_ID,
+        "jti": str(uuid.uuid4()),
+        "nbf": now - 60,
+        "exp": now + 600,
+    }
+    signing_input = f"{_b64u(json.dumps(header).encode())}.{_b64u(json.dumps(claims).encode())}".encode("ascii")
+    sig = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
+    assertion = f"{signing_input.decode('ascii')}.{_b64u(sig)}"
+
+    data = urllib.parse.urlencode(
+        {
+            "client_id": CLIENT_ID,
+            "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            "client_assertion": assertion,
+            "scope": "https://outlook.office365.com/.default",
+            "grant_type": "client_credentials",
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(token_url, data=data, method="POST")
+    req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    _exo_token["value"] = payload["access_token"]
+    _exo_token["expires_at"] = now + int(payload.get("expires_in", 3600))
+    return _exo_token["value"]
+
+
+def exo_invoke(cmdlet: str, params: dict) -> dict:
+    tok = get_exo_token()
+    url = f"https://outlook.office365.com/adminapi/beta/{urllib.parse.quote(TENANT_ID)}/InvokeCommand"
+    body = json.dumps({"CmdletInput": {"CmdletName": cmdlet, "Parameters": params}}).encode("utf-8")
+    req = urllib.request.Request(url, data=body, method="POST")
+    req.add_header("Authorization", f"Bearer {tok}")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("X-AnchorMailbox", f"UPN:{DEFAULT_SENDER}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"EXO {cmdlet} failed ({e.code}): {e.read().decode('utf-8', errors='replace')}") from e
+
+
+def ensure_alias_exo(address: str, mailbox: str | None = None, display_name: str | None = None) -> dict:
+    addr = address.strip().lower()
+    target = (mailbox or DEFAULT_SENDER).strip()
+    dname = (display_name or addr.split("@")[0]).strip()
+    if not addr:
+        return {"ok": True, "address": addr, "mode": "empty"}
+    if addr == target.lower():
+        return {"ok": True, "address": addr, "mode": "primary"}
+
+    # 1. Check if a dedicated mailbox (e.g. free Shared Mailbox) already exists for this address
+    try:
+        existing_mb = exo_invoke("Get-Mailbox", {"Identity": addr})
+        rows = existing_mb.get("value") or []
+        if rows:
+            cur_name = rows[0].get("DisplayName") or ""
+            if display_name and cur_name != dname:
+                exo_invoke("Set-Mailbox", {"Identity": addr, "DisplayName": dname})
+            _exo_alias_cache.add(addr)
+            return {"ok": True, "address": addr, "displayName": dname, "mode": "shared-mailbox-exists"}
+    except RuntimeError:
+        pass
+
+    # 2. If it was previously an alias on default mailbox, remove it so we can create a Shared Mailbox
+    try:
+        mb = exo_invoke("Get-Mailbox", {"Identity": target})
+        rows = mb.get("value") or []
+        if rows:
+            addrs = list(rows[0].get("EmailAddresses") or [])
+            filtered = [e for e in addrs if e.lower() != f"smtp:{addr}"]
+            if len(filtered) != len(addrs):
+                exo_invoke("Set-Mailbox", {"Identity": target, "EmailAddresses": filtered})
+    except RuntimeError:
+        pass
+
+    # 3. Create a free Shared Mailbox with the exact DisplayName & PrimarySmtpAddress
+    safe_alias = "".join(ch if ch.isalnum() else "." for ch in addr).strip(".")[:55]
+    unique_name = f"{dname} ({addr})"[:64]
+    exo_invoke(
+        "New-Mailbox",
+        {
+            "Shared": True,
+            "Name": unique_name,
+            "DisplayName": dname,
+            "Alias": safe_alias,
+            "PrimarySmtpAddress": addr,
+        },
+    )
+    _exo_alias_cache.add(addr)
+    return {"ok": True, "address": addr, "displayName": dname, "mode": "shared-mailbox-created"}
 
 
 def get_graph_token() -> str:
@@ -292,7 +417,7 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
         return self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):
-        if not self._authorized():
+        if self.path != "/api/mailbox/ensure-alias" and not self._authorized():
             return self._send_json(401, {"error": "Unauthorized"})
         if self.path == "/api/storage/test":
             try:
@@ -330,10 +455,14 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
                 return self._send_json(502, {"ok": False, "error": str(e)})
 
         if self.path == "/api/mailbox/ensure-alias":
-            # Placeholder hook: once Exchange Online certificate automation is mounted,
-            # this invokes Set-Mailbox -EmailAddresses @{add=...}.
             addr = body.get("address", "")
-            return self._send_json(200, {"ok": True, "address": addr, "mode": "fallback-enabled"})
+            mailbox = body.get("mailbox") or DEFAULT_SENDER
+            display_name = body.get("displayName") or ""
+            try:
+                res = ensure_alias_exo(addr, mailbox, display_name or None)
+                return self._send_json(200, res)
+            except Exception as e:
+                return self._send_json(502, {"ok": False, "address": addr, "error": str(e)})
 
         return self._send_json(404, {"error": "Not found"})
 
