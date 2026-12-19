@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, CircleCheck, CircleX, Cloud, Ellipsis, ExternalLink, HardDrive, KeyRound, Lock, Pencil, Plug, RefreshCw, Star, Trash2, TriangleAlert, Webhook } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, CircleCheck, CircleX, Cloud, Download, Ellipsis, ExternalLink, Globe, HardDrive, HelpCircle, KeyRound, Lock, Pencil, Plug, RefreshCw, Star, Trash2, TriangleAlert, Webhook } from 'lucide-react';
 import { del, get, patch, post, errorText } from '../../lib/api';
 import { num, timeAgo } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
@@ -32,10 +32,57 @@ export function IntegrationsPage() {
 const PROVIDER_ACCENT: Record<ProviderType, string> = { microsoft365: '#0078d4', brevo: '#0b996e', resend: '#111111', mailjet: '#fea500', cloudflare: '#f6821f', smtp: '#6366f1' };
 
 function ProviderMark({ type, size = 38 }: { type: ProviderType; size?: number }) {
-  const letter = { microsoft365: 'M3', brevo: 'B', resend: 'R', mailjet: 'M', cloudflare: 'C', smtp: '@' }[type];
+  if (type === 'microsoft365') {
+    return (
+      <div className="flex shrink-0 items-center justify-center rounded-[9px] border border-border bg-white p-1.5 shadow-xs" style={{ width: size, height: size }}>
+        <svg viewBox="0 0 21 21" className="h-full w-full" aria-label="Microsoft 365">
+          <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+          <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+          <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+          <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+        </svg>
+      </div>
+    );
+  }
+  if (type === 'brevo') {
+    return (
+      <div className="flex shrink-0 items-center justify-center rounded-[9px] bg-[#0b996e] p-1.5 text-white" style={{ width: size, height: size }}>
+        <svg viewBox="0 0 24 24" className="h-full w-full fill-current" aria-label="Brevo">
+          <path d="M6.5 4h6.3c2.8 0 4.7 1.4 4.7 3.7 0 1.4-.7 2.5-2 3.1 1.8.6 2.8 1.9 2.8 3.7 0 2.6-2.1 4.5-5.2 4.5H6.5V4zm3.2 5.8h2.8c1.2 0 1.9-.6 1.9-1.5s-.7-1.5-1.9-1.5H9.7v3zm0 6.4h3.2c1.4 0 2.2-.7 2.2-1.8 0-1.1-.8-1.8-2.2-1.8H9.7v3.6z" />
+        </svg>
+      </div>
+    );
+  }
+  if (type === 'mailjet') {
+    return (
+      <div className="flex shrink-0 items-center justify-center rounded-[9px] bg-[#fea500] p-1.5 text-white" style={{ width: size, height: size }}>
+        <svg viewBox="0 0 24 24" className="h-full w-full fill-current" aria-label="Mailjet">
+          <path d="M21 3L3 10.5l6.8 2.6L18 6.5l-5.6 8.3 2.6 6.2L21 3z" />
+        </svg>
+      </div>
+    );
+  }
+  if (type === 'resend') {
+    return (
+      <div className="flex shrink-0 items-center justify-center rounded-[9px] bg-[#111111] p-1.5 text-white" style={{ width: size, height: size }}>
+        <svg viewBox="0 0 24 24" className="h-full w-full fill-current" aria-label="Resend">
+          <path d="M6 4h7.2c3 0 4.8 1.6 4.8 4.2 0 2-1.1 3.4-2.9 4L18.6 20h-3.6l-3.1-7H9.2v7H6V4zm3.2 6.3h3.7c1.3 0 2-.6 2-1.7s-.7-1.7-2-1.7H9.2v3.4z" />
+        </svg>
+      </div>
+    );
+  }
+  if (type === 'cloudflare') {
+    return (
+      <div className="flex shrink-0 items-center justify-center rounded-[9px] bg-[#f6821f] p-1.5 text-white" style={{ width: size, height: size }}>
+        <svg viewBox="0 0 24 24" className="h-full w-full fill-current" aria-label="Cloudflare">
+          <path d="M18.6 11.4c-.4-2.8-2.8-4.9-5.7-4.9-2.4 0-4.5 1.5-5.4 3.6-.3-.1-.7-.1-1-.1-2.5 0-4.5 2-4.5 4.5S4 19 6.5 19h11.8c2.1 0 3.7-1.7 3.7-3.8 0-1.9-1.4-3.5-3.4-3.8z" />
+        </svg>
+      </div>
+    );
+  }
   return (
     <div className="flex shrink-0 items-center justify-center rounded-[9px] font-bold text-white" style={{ width: size, height: size, background: PROVIDER_ACCENT[type], fontSize: size * 0.42 }}>
-      {letter}
+      @
     </div>
   );
 }
@@ -97,17 +144,86 @@ function M365SetupGuide({ open, onClose }: { open: boolean; onClose: () => void 
   );
 }
 
+function M365DomainsDialog({
+  open,
+  domains,
+  loading,
+  onClose,
+}: {
+  open: boolean;
+  domains: { name: string; isDefault: boolean }[];
+  loading: boolean;
+  onClose: () => void;
+}) {
+  const [showGuide, setShowGuide] = useState(false);
+  if (!open) return null;
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Microsoft 365 Domains"
+      description="Verified custom domains fetched live from Microsoft 365 (OpenInbox-Mail)."
+      footer={
+        <>
+          <Button icon={<HelpCircle />} onClick={() => setShowGuide((g) => !g)}>
+            {showGuide ? 'Hide Add Domain Guide' : 'Guide to Add Domain'}
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {loading ? (
+          <PageSpinner />
+        ) : domains.length === 0 ? (
+          <Alert tone="neutral">No verified custom domains returned by Microsoft Graph yet.</Alert>
+        ) : (
+          <div className="overflow-hidden rounded-lg border border-border">
+            {domains.map((d) => (
+              <div key={d.name} className="flex items-center justify-between border-b border-border px-3.5 py-2.5 text-[13px] last:border-0">
+                <span className="flex items-center gap-2 font-medium">
+                  <Globe className="h-3.5 w-3.5 text-muted" />
+                  {d.name}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {d.isDefault && <Badge tone="primary">Primary</Badge>}
+                  <StatusPill tone="success">Verified</StatusPill>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {showGuide && (
+          <div className="rounded-lg border border-border bg-surface-2 p-3.5 text-[12.5px] leading-relaxed text-muted">
+            <div className="mb-1.5 font-semibold text-fg">How to add a new domain to Microsoft 365:</div>
+            <ol className="list-decimal space-y-1 pl-4">
+              <li>
+                Open{' '}
+                <a href="https://admin.microsoft.com/#/Domains" target="_blank" rel="noreferrer" className="font-medium text-primary-text underline">
+                  Microsoft 365 Admin Center → Settings → Domains
+                </a>{' '}
+                (or <b>Entra ID → Custom domain names</b>) and click <b>Add domain</b>.
+              </li>
+              <li>Enter your domain name and copy the <b>TXT verification record</b>.</li>
+              <li>Add that TXT record in <b>Cloudflare DNS</b> (leave existing MX records untouched if keeping M365 mail, or manage routing in Cloudflare).</li>
+              <li>Click <b>Verify</b> in Microsoft 365 — it will immediately appear here automatically.</li>
+            </ol>
+          </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
 function ProvidersSection() {
   const providers = useQuery({ queryKey: ['admin', 'providers'], queryFn: () => get<ProviderInfo[]>('/admin/providers') });
-  const m365Domains = useQuery({
-    queryKey: ['admin', 'm365', 'domains'],
-    queryFn: () => get<{ domains: { name: string; isDefault: boolean }[] }>('/admin/m365/domains'),
-  });
   const [connect, setConnect] = useState<ProviderType | null>(null);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [showOther, setShowOther] = useState(false);
   const invalidate = useInvalidate();
   const refresh = () => invalidate(['admin', 'providers'], ['admin', 'overview'], ['admin', 'domains'], ['admin', 'm365', 'domains']);
-  const totalM365Domains = m365Domains.data?.domains?.length ?? 0;
+  const hasConnected = (providers.data?.length ?? 0) > 0;
   return (
     <section className="flex flex-col gap-3">
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
@@ -115,50 +231,39 @@ function ProvidersSection() {
           <h2 className="text-sm font-semibold">Sending providers</h2>
           <p className="text-[12.5px] text-muted text-pretty">Cloudflare receives your mail; a provider sends it. Tried in fallback order when one hits its limit or fails.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <a
-            href="/api/admin/m365/cert"
-            download="openinbox-exchange.cer"
-            className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-border px-2.5 text-xs font-medium hover:bg-surface-2"
-          >
-            Download .cer
-          </a>
-          <Button size="xs" onClick={() => setGuideOpen(true)}>
-            M365 Setup Guide
+        {hasConnected && (
+          <Button size="xs" onClick={() => setShowOther((s) => !s)} icon={showOther ? <ChevronUp /> : <ChevronDown />}>
+            Connect other
           </Button>
-        </div>
+        )}
       </div>
       {providers.isLoading ? <PageSpinner /> : providers.data?.map((p) => <ProviderCard key={p.id} provider={p} onChanged={refresh} />)}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {(Object.keys(PROVIDER_INFO) as ProviderType[]).map((t) => {
-          const matching = providers.data?.filter((p) => p.type === t) ?? [];
-          const connected = matching.length > 0;
-          const domainCount = t === 'microsoft365' ? totalM365Domains : matching.reduce((n, p) => n + p.domains.length, 0);
-          return (
-            <button key={t} type="button" onClick={() => setConnect(t)} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 text-left shadow-card transition-colors hover:border-border-strong">
-              <div className="flex w-full items-center gap-3">
-                <ProviderMark type={t} />
-                <div className="min-w-0 flex-1 leading-snug">
-                  <div className="text-sm font-semibold">Connect {PROVIDER_INFO[t].label}</div>
-                  <div className="text-xs text-muted">{PROVIDER_INFO[t].freeTier}</div>
+      {(!hasConnected || showOther) && (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {(Object.keys(PROVIDER_INFO) as ProviderType[]).map((t) => {
+            const matching = providers.data?.filter((p) => p.type === t) ?? [];
+            const connected = matching.length > 0;
+            return (
+              <button key={t} type="button" onClick={() => setConnect(t)} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 text-left shadow-card transition-colors hover:border-border-strong">
+                <div className="flex w-full items-center gap-3">
+                  <ProviderMark type={t} />
+                  <div className="min-w-0 flex-1 leading-snug">
+                    <div className="text-sm font-semibold">Connect {PROVIDER_INFO[t].label}</div>
+                    <div className="text-xs text-muted">{PROVIDER_INFO[t].freeTier}</div>
+                  </div>
                 </div>
-              </div>
-              <div className="mt-auto flex w-full items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+                <div className="mt-auto flex w-full items-center justify-between gap-2">
                   <StatusPill tone={connected ? 'success' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</StatusPill>
-                  {connected && (
-                    <Badge tone="neutral">{domainCount} {domainCount === 1 ? 'domain' : 'domains'}</Badge>
-                  )}
+                  <span className="flex h-7 items-center gap-1.5 rounded-[7px] border border-border px-2.5 text-[12.5px] font-medium whitespace-nowrap shadow-card">
+                    <Plug className="h-3.5 w-3.5" />
+                    {connected ? 'Add another' : 'Connect'}
+                  </span>
                 </div>
-                <span className="flex h-7 items-center gap-1.5 rounded-[7px] border border-border px-2.5 text-[12.5px] font-medium whitespace-nowrap shadow-card">
-                  <Plug className="h-3.5 w-3.5" />
-                  {connected ? 'Add another' : 'Connect'}
-                </span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {connect && (
         <ConnectDialog
           type={connect}
@@ -169,7 +274,6 @@ function ProvidersSection() {
           }}
         />
       )}
-      <M365SetupGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
     </section>
   );
 }
@@ -203,6 +307,7 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
   const { run, busy } = useAction();
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [domainsOpen, setDomainsOpen] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const domains = useQuery({ queryKey: ['admin', 'domains'], queryFn: () => get<{ id: number; name: string }[]>('/admin/domains') });
   const m365Domains = useQuery({
@@ -226,11 +331,6 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
               </Badge>
             )}
             {p.type === 'microsoft365' && secretExpiryBadge(p.config.secretExpiry)}
-            {p.type === 'microsoft365' && (
-              <Badge tone="neutral">
-                {m365List.length} {m365List.length === 1 ? 'domain in M365' : 'domains in M365'}
-              </Badge>
-            )}
           </div>
           {p.type !== 'microsoft365' && (
             <div className="mt-0.5 text-xs text-muted">
@@ -369,14 +469,24 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
           {p.type === 'microsoft365' ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                Microsoft 365 verified domains ({m365List.length}):{' '}
+                Microsoft 365 verified domains:{' '}
                 <b className="font-medium text-fg">
                   {m365Domains.isLoading ? 'Loading…' : m365List.length ? m365List.map((d) => d.name).join(', ') : 'None found'}
                 </b>
               </span>
-              <a href="/admin/domains" className="font-medium text-primary-text hover:underline">
-                Manage domains →
-              </a>
+              <div className="flex items-center gap-2">
+                <a
+                  href="/api/admin/m365/cert"
+                  download="openinbox-exchange.cer"
+                  className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-border bg-surface px-2.5 text-xs font-medium text-fg hover:bg-surface-2"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download .cer
+                </a>
+                <Button size="xs" icon={<Globe />} onClick={() => setDomainsOpen(true)}>
+                  Domains
+                </Button>
+              </div>
             </div>
           ) : p.type === 'cloudflare' ? (
             'Cloudflare has no sending-domain API: enable Email Sending for each domain in the Cloudflare dashboard (Email Service > Email Sending). Cloudflare manages SPF and DKIM once the domain is onboarded there.'
@@ -384,6 +494,14 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
             "SMTP has no domain API: publish your SMTP provider's SPF and DKIM records for each domain yourself. Domain health shows whether SPF includes them."
           )}
         </div>
+      )}
+      {p.type === 'microsoft365' && (
+        <M365DomainsDialog
+          open={domainsOpen}
+          domains={m365List}
+          loading={m365Domains.isLoading}
+          onClose={() => setDomainsOpen(false)}
+        />
       )}
       {editing && (
         <EditProviderDialog
@@ -472,6 +590,7 @@ function ConnectDialog({ type, onClose, onConnected }: { type: ProviderType; onC
   const [error, setError] = useState('');
   const [result, setResult] = useState<{ note?: string; domains: { domainId: number; status: string; error?: string; message?: string }[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const fields = credentialFields(type);
 
   const submit = async (e: FormEvent) => {
@@ -531,6 +650,12 @@ function ConnectDialog({ type, onClose, onConnected }: { type: ProviderType; onC
               <span>{d.status === 'verified' ? 'Verified' : d.status === 'failed' ? (d.error ?? 'Failed') : 'DNS written; waiting for the provider to verify (usually a few minutes)'}</span>
             </div>
           ))}
+          {type === 'microsoft365' && (
+            <div className="rounded-lg border border-border bg-surface-2 p-3 text-xs leading-relaxed text-muted">
+              <div className="font-semibold text-fg">Microsoft 365 (OpenInbox-Mail) Setup Summary:</div>
+              <p className="mt-1">Connected via Microsoft Graph Application permissions with 24-month secret expiry tracking. Upload <code>openinbox-exchange.cer</code> in Entra ID → Certificates &amp; secrets → Certificates for Exchange Online auto-alias support.</p>
+            </div>
+          )}
         </div>
       ) : (
         <form id="connect-provider" onSubmit={submit} className="space-y-4">
@@ -544,12 +669,20 @@ function ConnectDialog({ type, onClose, onConnected }: { type: ProviderType; onC
             )}
           </p>
           {type === 'microsoft365' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs">
-              <span className="text-muted">Upload this certificate in Entra ID → Certificates &amp; secrets → Certificates:</span>
-              <a href="/api/admin/m365/cert" download="openinbox-exchange.cer" className="font-medium text-primary-text underline">
-                Download .cer Certificate
-              </a>
-            </div>
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs">
+                <span className="text-muted">Upload this certificate in Entra ID → Certificates &amp; secrets → Certificates:</span>
+                <div className="flex items-center gap-2">
+                  <a href="/api/admin/m365/cert" download="openinbox-exchange.cer" className="font-medium text-primary-text underline">
+                    Download .cer
+                  </a>
+                  <Button type="button" size="xs" onClick={() => setGuideOpen(true)}>
+                    Microsoft 365 (OpenInbox-Mail) Setup Guide
+                  </Button>
+                </div>
+              </div>
+              <M365SetupGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
+            </>
           )}
           <div className="grid gap-3.5 sm:grid-cols-2">
             {fields.map((f) => (

@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { NavLink, Navigate, Outlet, Route, Routes } from 'react-router';
-import { Activity, Globe, Inbox, LayoutGrid, Plug, Settings, UsersRound, Waypoints } from 'lucide-react';
+import { Activity, Globe, Inbox, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plug, Settings, UsersRound, Waypoints } from 'lucide-react';
 import { useSession } from '../../lib/session';
 import { cn } from '../../lib/utils';
 import { useOverview } from './data';
@@ -25,43 +26,58 @@ const items = [
 
 function AdminLayout() {
   const { data: session } = useSession();
+  const [collapsed, setCollapsed] = useState(false);
   // Problem counts for the Mail flow badge and the status card.
   const { data: o } = useOverview();
   const problems = o ? o.problems.unparsed + o.problems.failed + o.problems.domainErrors + o.problems.providerErrors : 0;
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <aside className="flex shrink-0 flex-col border-b border-border md:w-[232px] md:border-r md:border-b-0">
+      <aside className={cn('flex shrink-0 flex-col border-b border-border transition-all md:border-r md:border-b-0', collapsed ? 'md:w-[60px]' : 'md:w-[232px]')}>
         <nav className="scroll-thin flex gap-px overflow-x-auto p-2 md:flex-col md:px-2.5 md:py-3.5">
-          <div className="hidden h-[26px] items-center px-2.5 text-[11.5px] font-medium text-faint md:flex">Admin</div>
+          <div className={cn('hidden h-[26px] items-center px-2.5 text-[11.5px] font-medium text-faint md:flex', collapsed ? 'justify-center px-0' : 'justify-between')}>
+            {!collapsed && <span>Admin</span>}
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="rounded p-1 text-faint hover:bg-surface-2 hover:text-fg"
+            >
+              {collapsed ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
+            </button>
+          </div>
           {items.map(({ to, label, Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
+              title={collapsed ? label : undefined}
               className={({ isActive }) =>
                 cn(
                   'flex h-8 shrink-0 items-center gap-2.5 rounded-[7px] px-2.5 text-[13px] transition-colors',
+                  collapsed && 'md:justify-center md:px-0',
                   isActive ? 'bg-primary-soft font-semibold text-primary-text [&>svg]:text-primary-text' : 'text-muted hover:bg-surface-2 hover:text-fg [&>svg]:text-faint',
                 )
               }
             >
               <Icon className="h-[15px] w-[15px]" />
-              <span className="flex-1">{label}</span>
-              {to === '/admin/mailflow' && problems > 0 && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-danger-soft px-[5px] text-[11px] font-semibold text-danger">{problems}</span>}
+              {!collapsed && <span className="flex-1">{label}</span>}
+              {!collapsed && to === '/admin/mailflow' && problems > 0 && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-danger-soft px-[5px] text-[11px] font-semibold text-danger">{problems}</span>}
             </NavLink>
           ))}
         </nav>
-        <div className="mx-2.5 mt-auto mb-3.5 hidden flex-col gap-0.5 rounded-[10px] border border-border bg-surface p-2.5 text-xs text-muted md:flex">
-          {o && (
-            <span className="flex items-center gap-1.5 font-medium text-fg">
-              <span className={cn('h-[7px] w-[7px] rounded-full', problems ? 'bg-warning' : 'bg-success')} />
-              {problems ? `${problems} ${problems === 1 ? 'problem needs' : 'problems need'} attention` : 'All systems normal'}
+        {!collapsed && (
+          <div className="mx-2.5 mt-auto mb-3.5 hidden flex-col gap-0.5 rounded-[10px] border border-border bg-surface p-2.5 text-xs text-muted md:flex">
+            {o && (
+              <span className="flex items-center gap-1.5 font-medium text-fg">
+                <span className={cn('h-[7px] w-[7px] rounded-full', problems ? 'bg-warning' : 'bg-success')} />
+                {problems ? `${problems} ${problems === 1 ? 'problem needs' : 'problems need'} attention` : 'All systems normal'}
+              </span>
+            )}
+            <span className="truncate">
+              OpenInbox {session?.version} · {location.host}
             </span>
-          )}
-          <span className="truncate">
-            OpenInbox {session?.version} · {location.host}
-          </span>
-        </div>
+          </div>
+        )}
       </aside>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[1080px] px-4 pt-6 pb-12 sm:px-8 lg:px-12 lg:pt-8">
