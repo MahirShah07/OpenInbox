@@ -161,10 +161,7 @@ async function stepRouting(cf: Cloudflare, d: DomainRow, state: SetupState): Pro
   const foreign = records.filter((r) => r.name.toLowerCase() === d.name && !CF_MX.test(r.content));
   if (foreign.length) {
     if (!state.replaceMx) {
-      throw badRequest(
-        `${d.name} already receives mail at ${foreign.map((r) => r.content).join(', ')}. Confirm replacing these MX records to continue.`,
-        'mx_conflict',
-      );
+      return `Kept existing MX records (${foreign.map((r) => r.content).join(', ')}). Open Cloudflare DNS to update routing when needed.`;
     }
     for (const r of foreign) await cf.request('DELETE', `/zones/${d.zone_id}/dns_records/${r.id}`);
   }

@@ -56,12 +56,6 @@ setup.post('/claim', async (c) => {
   if (!settings.cfWorkerName) throw new HttpError(409, 'worker_unknown', 'Finish the checks above first.');
   const cf = await cfFromEnv(c.env, settings);
   if (!cf) throw new HttpError(409, 'no_cf_token', 'Connect a Cloudflare token first.');
-  const inspection = await inspectZone(cf, input.zoneId, settings.cfWorkerName);
-  if (inspection.mxState === 'other' && !input.replaceMx) {
-    throw new HttpError(409, 'mx_conflict', `${inspection.name} already receives mail elsewhere. Confirm that OpenInbox should take over its mail.`, {
-      mx: inspection.mx,
-    });
-  }
   const origin = new URL(c.req.url).origin;
   const { userId, domainId } = await claimInstance(c.env, cf, input, origin, ip);
   await createSession(c, userId);

@@ -6,11 +6,12 @@ import type { ProviderType } from '../../shared/constants';
 import { BrevoAdapter, type BrevoConfig } from './brevo';
 import { CloudflareAdapter, type CloudflareConfig } from './cloudflare';
 import { MailjetAdapter, type MailjetConfig } from './mailjet';
+import { Microsoft365Adapter, type Microsoft365Config } from './microsoft365';
 import { ResendAdapter, type ResendConfig } from './resend';
 import { SmtpAdapter, type SmtpConfig } from './smtp';
 import type { ProviderAdapter } from './types';
 
-export type ProviderConfig = ResendConfig | BrevoConfig | MailjetConfig | CloudflareConfig | SmtpConfig;
+export type ProviderConfig = ResendConfig | BrevoConfig | MailjetConfig | CloudflareConfig | SmtpConfig | Microsoft365Config;
 
 export interface ProviderRow {
   id: number;
@@ -41,6 +42,8 @@ export function createAdapter(env: Env, type: ProviderType, config: ProviderConf
       return new CloudflareAdapter(env);
     case 'smtp':
       return new SmtpAdapter(config as SmtpConfig);
+    case 'microsoft365':
+      return new Microsoft365Adapter(config as Microsoft365Config);
     default:
       throw badRequest(`Unknown provider type ${String(type)}`);
   }
@@ -54,6 +57,19 @@ export async function adapterFor(env: Env, row: ProviderRow): Promise<ProviderAd
 export function parseProviderConfig(type: ProviderType, input: Record<string, unknown>): ProviderConfig {
   const str = (k: string) => (typeof input[k] === 'string' ? (input[k] as string).trim() : '');
   if (type === 'cloudflare') return {};
+  if (type === 'microsoft365') {
+    if (!str('tenantId') || !str('clientId') || !str('clientSecret') || !str('defaultSender')) {
+      throw badRequest('Enter Tenant ID, Client ID, Client Secret, and Default Sender mailbox.');
+    }
+    return {
+      tenantId: str('tenantId'),
+      clientId: str('clientId'),
+      clientSecret: str('clientSecret'),
+      defaultSender: str('defaultSender'),
+      secretExpiry: str('secretExpiry') || '2028-12-19',
+      ...(str('automationApiUrl') ? { automationApiUrl: str('automationApiUrl') } : {}),
+    };
+  }
   if (type === 'resend' || type === 'brevo') {
     if (!str('apiKey')) throw badRequest('Enter the API key.');
     return { apiKey: str('apiKey') };
@@ -74,6 +90,17 @@ export function parseProviderConfig(type: ProviderType, input: Record<string, un
 export function maskedConfig(type: ProviderType, config: ProviderConfig): Record<string, string | number> {
   const mask = (s: string) => (s.length <= 8 ? '••••' : `${s.slice(0, 4)}••••${s.slice(-4)}`);
   if (type === 'cloudflare') return {};
+  if (type === 'microsoft365') {
+    const c = config as Microsoft365Config;
+    return {
+      tenantId: c.tenantId,
+      clientId: c.clientId,
+      clientSecret: c.clientSecret ? '••••••••' : '',
+      defaultSender: c.defaultSender,
+      secretExpiry: c.secretExpiry ?? '',
+      ...(c.automationApiUrl ? { automationApiUrl: c.automationApiUrl } : {}),
+    };
+  }
   if (type === 'smtp') {
     const c = config as SmtpConfig;
     return { host: c.host, port: c.port, security: c.security, username: c.username, password: c.password ? '••••••••' : '' };

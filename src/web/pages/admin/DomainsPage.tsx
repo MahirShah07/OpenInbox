@@ -703,7 +703,7 @@ function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (
         available.length ? (
           <>
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" loading={busy} disabled={!zoneId || (mx?.mxState === 'other' && !replaceMx)} onClick={add}>
+            <Button variant="primary" loading={busy} disabled={!zoneId} onClick={add}>
               Set up {zone?.name ?? 'domain'}
             </Button>
           </>
@@ -747,11 +747,18 @@ function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (
             );
           })}
           {mx?.mxState === 'other' && (
-            <div className="mt-2 flex flex-col gap-3 rounded-[10px] border border-[color-mix(in_oklch,var(--warning)_35%,var(--border))] p-3.5">
+            <div className="mt-2 flex flex-col gap-3 rounded-[10px] border border-border bg-surface-2 p-3.5">
               <div className="text-[13px]">
-                <b className="font-semibold text-warning">This domain receives mail elsewhere.</b> <span className="text-muted">Mail keeps going there until you replace these MX records.</span>
+                <b className="font-semibold">Existing mail records kept intact.</b>{' '}
+                <span className="text-muted">
+                  Current MX records remain unchanged. Open{' '}
+                  <a href="https://dash.cloudflare.com" target="_blank" rel="noreferrer" className="font-medium text-primary-text underline">
+                    Cloudflare DNS
+                  </a>{' '}
+                  to review or configure DNS automatically (only supported when Cloudflare is your DNS provider).
+                </span>
               </div>
-              <div className="overflow-hidden rounded-lg border border-border font-mono text-[12.5px]">
+              <div className="overflow-hidden rounded-lg border border-border bg-surface font-mono text-[12.5px]">
                 <div className="grid grid-cols-[60px_70px_1fr] bg-surface-2 px-3 py-2 font-sans text-xs font-medium text-faint">
                   <span>Type</span>
                   <span>Priority</span>
@@ -765,7 +772,6 @@ function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (
                   </div>
                 ))}
               </div>
-              <Checkbox checked={replaceMx} onChange={setReplaceMx} label="Replace them and move this domain's mail to OpenInbox" />
             </div>
           )}
           {!!mx?.conflicts.length && <Alert tone="neutral">{mx.conflicts.map((c) => c.address).join(', ')} have their own routing rules and will bypass OpenInbox until disabled.</Alert>}

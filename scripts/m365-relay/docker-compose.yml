@@ -1,0 +1,19 @@
+services:
+  openinbox-m365-relay:
+    build: .
+    container_name: openinbox-m365-relay
+    restart: unless-stopped
+    ports:
+      - "2525:2525"
+      - "31079:31079"
+    environment:
+      M365_TENANT_ID: "${M365_TENANT_ID}"
+      M365_CLIENT_ID: "${M365_CLIENT_ID}"
+      M365_CLIENT_SECRET: "${M365_CLIENT_SECRET}"
+      M365_DEFAULT_SENDER: "${M365_DEFAULT_SENDER:-admin@reekhav.com}"
+      M365_SECRET_EXPIRY: "${M365_SECRET_EXPIRY:-2028-12-19}"
+      RELAY_SMTP_USER: "${RELAY_SMTP_USER:-openinbox-relay}"
+      RELAY_SMTP_PASS: "${RELAY_SMTP_PASS}"
+      RELAY_API_KEY: "${RELAY_API_KEY}"
+      SMTP_PORT: "2525"
+      HTTP_PORT: "31079"

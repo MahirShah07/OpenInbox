@@ -29,10 +29,10 @@ export function IntegrationsPage() {
   );
 }
 
-const PROVIDER_ACCENT: Record<ProviderType, string> = { resend: '#111111', brevo: '#0b996e', mailjet: '#fea500', cloudflare: '#f6821f', smtp: '#6366f1' };
+const PROVIDER_ACCENT: Record<ProviderType, string> = { microsoft365: '#0078d4', brevo: '#0b996e', resend: '#111111', mailjet: '#fea500', cloudflare: '#f6821f', smtp: '#6366f1' };
 
 function ProviderMark({ type, size = 38 }: { type: ProviderType; size?: number }) {
-  const letter = { resend: 'R', brevo: 'B', mailjet: 'M', cloudflare: 'C', smtp: '@' }[type];
+  const letter = { microsoft365: 'M3', brevo: 'B', resend: 'R', mailjet: 'M', cloudflare: 'C', smtp: '@' }[type];
   return (
     <div className="flex shrink-0 items-center justify-center rounded-[9px] font-bold text-white" style={{ width: size, height: size, background: PROVIDER_ACCENT[type], fontSize: size * 0.42 }}>
       {letter}
@@ -104,6 +104,16 @@ function Usage({ label, used, limit }: { label: string; used: number; limit: num
   );
 }
 
+function secretExpiryBadge(expiry?: string | number) {
+  if (!expiry || typeof expiry !== 'string') return null;
+  const ms = Date.parse(expiry);
+  if (Number.isNaN(ms)) return null;
+  const days = Math.ceil((ms - Date.now()) / 86_400_000);
+  if (days < 0) return <Badge tone="danger">Secret expired ({expiry})</Badge>;
+  if (days <= 30) return <Badge tone="warning">Rotate secret in {days}d ({expiry})</Badge>;
+  return <Badge tone="neutral">Secret expires {expiry} ({days}d left)</Badge>;
+}
+
 function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onChanged: () => void }) {
   const { run, busy } = useAction();
   const [editing, setEditing] = useState(false);
@@ -124,11 +134,12 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
                 <Star /> Default
               </Badge>
             )}
+            {p.type === 'microsoft365' && secretExpiryBadge(p.config.secretExpiry)}
           </div>
           <div className="mt-0.5 text-xs text-muted">
             Fallback order {p.priority}
             {Object.entries(p.config)
-              .filter(([k]) => k !== 'password' && k !== 'apiSecret')
+              .filter(([k]) => k !== 'password' && k !== 'apiSecret' && k !== 'clientSecret')
               .map(([k, v]) => ` · ${k}: ${v}`)
               .join('')}
             {p.checkedAt ? ` · checked ${timeAgo(p.checkedAt)}` : ''}
@@ -257,9 +268,11 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
       )}
       {!PROVIDER_INFO[p.type].hasDomainApi && (
         <div className="border-t border-border px-5 py-3 text-xs text-muted text-pretty">
-          {p.type === 'cloudflare'
-            ? 'Cloudflare has no sending-domain API: enable Email Sending for each domain in the Cloudflare dashboard (Email Service > Email Sending). Cloudflare manages SPF and DKIM once the domain is onboarded there.'
-            : "SMTP has no domain API: publish your SMTP provider's SPF and DKIM records for each domain yourself. Domain health shows whether SPF includes them."}
+          {p.type === 'microsoft365'
+            ? 'Connected via Microsoft Graph (OpenInbox-Mail). Existing MX records stay untouched; automatic DNS setup only runs when Cloudflare is your DNS provider.'
+            : p.type === 'cloudflare'
+              ? 'Cloudflare has no sending-domain API: enable Email Sending for each domain in the Cloudflare dashboard (Email Service > Email Sending). Cloudflare manages SPF and DKIM once the domain is onboarded there.'
+              : "SMTP has no domain API: publish your SMTP provider's SPF and DKIM records for each domain yourself. Domain health shows whether SPF includes them."}
         </div>
       )}
       {editing && (
@@ -300,6 +313,15 @@ function ProviderCard({ provider: p, onChanged }: { provider: ProviderInfo; onCh
 
 function credentialFields(type: ProviderType) {
   if (type === 'cloudflare') return [];
+  if (type === 'microsoft365')
+    return [
+      { key: 'tenantId', label: 'Directory (tenant) ID', placeholder: '4c986472-...' },
+      { key: 'clientId', label: 'Application (client) ID', placeholder: 'aaaec7be-...' },
+      { key: 'clientSecret', label: 'Client secret value', placeholder: '', secret: true },
+      { key: 'defaultSender', label: 'Default sender mailbox', placeholder: 'admin@reekhav.com' },
+      { key: 'secretExpiry', label: 'Secret expiry reminder (YYYY-MM-DD)', placeholder: '2028-12-19' },
+      { key: 'automationApiUrl', label: 'Auto-alias bridge URL (optional)', placeholder: 'http://192.168.1.16:31079' },
+    ];
   if (type === 'smtp')
     return [
       { key: 'host', label: 'SMTP server', placeholder: 'smtp.example.com' },
@@ -316,6 +338,7 @@ function credentialFields(type: ProviderType) {
 }
 
 const KEY_HELP: Record<ProviderType, { href: string; text: string }> = {
+  microsoft365: { href: 'https://entra.microsoft.com', text: 'Uses your Entra ID App Registration (OpenInbox-Mail) with Mail.Send / Mail.ReadWrite / User.Read.All Application permissions and tracks secret expiry inside OpenInbox.' },
   cloudflare: { href: 'https://developers.cloudflare.com/email-service/', text: 'Sends with the Cloudflare API token OpenInbox already uses, so there is no key to paste. Cloudflare requires a Workers Paid plan, and each sending domain has to be onboarded in the dashboard first.' },
   resend: { href: 'https://resend.com/api-keys', text: 'Create a key with Full access in Resend → API Keys (full access lets OpenInbox verify domains for you).' },
   brevo: { href: 'https://app.brevo.com/settings/keys/api', text: 'Create an API key in Brevo → SMTP & API → API Keys.' },

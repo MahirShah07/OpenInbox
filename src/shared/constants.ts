@@ -37,7 +37,7 @@ export type RemoteImagesPolicy = 'block' | 'allow';
 // Senders' BIMI logos next to their mail, for the whole instance.
 export type SenderLogosPolicy = 'off' | 'on';
 
-export const PROVIDER_TYPES = ['resend', 'brevo', 'mailjet', 'cloudflare', 'smtp'] as const;
+export const PROVIDER_TYPES = ['microsoft365', 'brevo', 'resend', 'mailjet', 'cloudflare', 'smtp'] as const;
 export type ProviderType = (typeof PROVIDER_TYPES)[number];
 
 // Free-tier sending caps, used as defaults when a provider is connected. Users can change them.
@@ -50,6 +50,15 @@ export const PROVIDER_INFO: Record<ProviderType, {
   hasDomainApi: boolean;
   hasWebhookApi: boolean;
 }> = {
+  microsoft365: {
+    label: 'Microsoft 365',
+    website: 'https://entra.microsoft.com',
+    dailyLimit: null,
+    monthlyLimit: null,
+    freeTier: 'Graph API + Auto-Alias (OpenInbox-Mail)',
+    hasDomainApi: false,
+    hasWebhookApi: false,
+  },
   resend: {
     label: 'Resend',
     website: 'https://resend.com',

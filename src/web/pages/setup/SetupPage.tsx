@@ -725,11 +725,10 @@ function AdminStage({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (password !== confirm) return setError('The passwords do not match.');
-    if (needsConfirm && !replaceMx) return setError(`Confirm that OpenInbox should take over mail for ${zone?.name}.`);
     setBusy(true);
     setError('');
     try {
-      const r = await post<{ domainId: number }>('/setup/claim', { zoneId, localPart, displayName: name, password, setupKey, replaceMx });
+      const r = await post<{ domainId: number }>('/setup/claim', { zoneId, localPart, displayName: name, password, setupKey, replaceMx: false });
       onClaimed({ domainId: r.domainId, address: `${localPart.toLowerCase()}@${zone?.name}`, domain: zone?.name ?? '' });
     } catch (err) {
       setError(errorText(err));
@@ -763,10 +762,13 @@ function AdminStage({
         {mx && mx.mxState === 'none' && <Alert tone="success">{mx.name} does not receive mail yet. OpenInbox will set it up.</Alert>}
         {mx && mx.mxState === 'cloudflare' && <Alert tone="success">{mx.name} already uses Cloudflare Email Routing. OpenInbox will route its mail.</Alert>}
         {mx && mx.mxState === 'other' && (
-          <Alert tone="warning" title={`${mx.name} receives mail somewhere else`}>
-            <div>Its MX records point to {mx.mx.map((m) => m.host).join(', ')}. Continuing replaces them, so all mail for {mx.name} goes to OpenInbox instead.</div>
-            <div className="mt-2">
-              <Checkbox checked={replaceMx} onChange={setReplaceMx} label={`Yes, move mail for ${mx.name} to OpenInbox`} />
+          <Alert tone="neutral" title={`Existing mail routing detected on ${mx.name}`}>
+            <div>
+              Current MX records ({mx.mx.map((m) => m.host).join(', ')}) will stay untouched. Open{' '}
+              <a href="https://dash.cloudflare.com" target="_blank" rel="noreferrer" className="font-medium text-primary-text underline">
+                Cloudflare DNS
+              </a>{' '}
+              to review or configure routing automatically (automatic DNS setup only runs when Cloudflare is your DNS provider).
             </div>
           </Alert>
         )}

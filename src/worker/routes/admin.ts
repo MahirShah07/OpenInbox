@@ -232,10 +232,6 @@ admin.post('/domains', async (c) => {
   requireWorker(settings);
   const input = await body(c, addDomainSchema);
   const zone = await cf.get<{ id: string; name: string }>(`/zones/${input.zoneId}`);
-  const inspection = await inspectZone(cf, input.zoneId, settings.cfWorkerName);
-  if (inspection.mxState === 'other' && !input.replaceMx) {
-    throw new HttpError(409, 'mx_conflict', `${zone.name} already receives mail elsewhere. Confirm that OpenInbox should take over its mail.`, { mx: inspection.mx });
-  }
   const d = await createDomain(c.env.DB, zone, input.replaceMx);
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'domain.added', target: zone.name, ip: clientIp(c) });
   return c.json({ id: d.id });

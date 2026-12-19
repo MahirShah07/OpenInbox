@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""
+Lightweight SMTP-to-Microsoft-Graph Relay & HTTP API powered by OpenInbox-Mail.
+Allows TrueNAS, Gitea, Nextcloud, and scripts to send via Microsoft Graph without holding Azure secrets.
+"""
+import base64
+import datetime as dt
+import email
+import json
+import os
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from email import policy
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from aiosmtpd.controller import Controller
+from aiosmtpd.smtp import AuthResult, LoginPassword
+
+TENANT_ID = os.environ["M365_TENANT_ID"]
+CLIENT_ID = os.environ["M365_CLIENT_ID"]
+CLIENT_SECRET = os.environ["M365_CLIENT_SECRET"]
+DEFAULT_SENDER = os.environ.get("M365_DEFAULT_SENDER", "admin@reekhav.com")
+SECRET_EXPIRY = os.environ.get("M365_SECRET_EXPIRY", "2028-12-19")
+RELAY_SMTP_USER = os.environ.get("RELAY_SMTP_USER", "openinbox-relay")
+RELAY_SMTP_PASS = os.environ.get("RELAY_SMTP_PASS", "")
+RELAY_API_KEY = os.environ.get("RELAY_API_KEY", "")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "2525"))
+HTTP_PORT = int(os.environ.get("HTTP_PORT", "31079"))
+
+_token_lock = threading.Lock()
+_cached_token = {"value": None, "expires_at": 0.0}
+
+
+def get_graph_token() -> str:
+    now = dt.datetime.now(dt.timezone.utc).timestamp()
+    with _token_lock:
+        if _cached_token["value"] and _cached_token["expires_at"] > now + 60:
+            return _cached_token["value"]
+        url = f"https://login.microsoftonline.com/{urllib.parse.quote(TENANT_ID)}/oauth2/v2.0/token"
+        data = urllib.parse.urlencode(
+            {
+                "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
+                "scope": "https://graph.microsoft.com/.default",
+                "grant_type": "client_credentials",
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method="POST")
+        req.add_header("Content-Type", "application/x-www-form-urlencoded")
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        token = payload["access_token"]
+        expires_in = int(payload.get("expires_in", 3600))
+        _cached_token["value"] = token
+        _cached_token["expires_at"] = now + expires_in
+        return token
+
+
+def secret_status() -> dict:
+    try:
+        exp = dt.date.fromisoformat(SECRET_EXPIRY)
+        days_left = (exp - dt.date.today()).days
+    except ValueError:
+        return {"expiry": SECRET_EXPIRY, "daysLeft": None, "status": "unknown"}
+    status = "expired" if days_left < 0 else "warning" if days_left <= 30 else "ok"
+    return {
+        "expiry": SECRET_EXPIRY,
+        "daysLeft": days_left,
+        "status": status,
+        "app": "OpenInbox-Mail",
+        "clientId": CLIENT_ID,
+    }
+
+
+def send_via_graph(
+    from_addr: str,
+    to_addrs: list[str],
+    subject: str,
+    body_text: str = "",
+    body_html: str = "",
+    cc_addrs: list[str] | None = None,
+    bcc_addrs: list[str] | None = None,
+    reply_to: str | None = None,
+    attachments: list[dict] | None = None,
+) -> None:
+    token = get_graph_token()
+    mailbox = DEFAULT_SENDER.strip() or from_addr.strip()
+    fmt = lambda addr: {"emailAddress": {"address": addr.strip()}}
+    message: dict = {
+        "subject": subject or "(No subject)",
+        "body": {
+            "contentType": "HTML" if body_html else "Text",
+            "content": body_html or body_text or "",
+        },
+        "toRecipients": [fmt(a) for a in to_addrs if a.strip()],
+    }
+    if cc_addrs:
+        message["ccRecipients"] = [fmt(a) for a in cc_addrs if a.strip()]
+    if bcc_addrs:
+        message["bccRecipients"] = [fmt(a) for a in bcc_addrs if a.strip()]
+    if reply_to:
+        message["replyTo"] = [fmt(reply_to)]
+    if from_addr and from_addr.strip():
+        message["from"] = fmt(from_addr)
+    if attachments:
+        message["attachments"] = attachments
+
+    url = f"https://graph.microsoft.com/v1.0/users/{urllib.parse.quote(mailbox)}/sendMail"
+    payload = json.dumps({"message": message, "saveToSentItems": True}).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, method="POST")
+    req.add_header("Authorization", f"Bearer {token}")
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            resp.read()
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        # If alias sending fails (ErrorSendAsDenied), retry using the default mailbox with Reply-To set.
+        if e.code in (403, 404) and from_addr.lower() != mailbox.lower():
+            message["from"] = fmt(mailbox)
+            message["replyTo"] = [fmt(from_addr)]
+            retry_payload = json.dumps({"message": message, "saveToSentItems": True}).encode("utf-8")
+            retry_req = urllib.request.Request(url, data=retry_payload, method="POST")
+            retry_req.add_header("Authorization", f"Bearer {token}")
+            retry_req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(retry_req, timeout=25) as resp:
+                resp.read()
+        else:
+            raise RuntimeError(f"Graph sendMail failed ({e.code}): {err_body}") from e
+
+
+def authenticator(server, session, envelope, mechanism, auth_data):
+    fail = AuthResult(success=False, handled=False)
+    if not RELAY_SMTP_PASS:
+        return AuthResult(success=True)
+    if not isinstance(auth_data, LoginPassword):
+        return fail
+    user = auth_data.username.decode("utf-8", errors="replace") if isinstance(auth_data.username, bytes) else auth_data.username
+    pwd = auth_data.password.decode("utf-8", errors="replace") if isinstance(auth_data.password, bytes) else auth_data.password
+    if user == RELAY_SMTP_USER and pwd == RELAY_SMTP_PASS:
+        return AuthResult(success=True)
+    return fail
+
+
+class GraphSmtpHandler:
+    async def handle_DATA(self, server, session, envelope):
+        try:
+            msg = email.message_from_bytes(envelope.content, policy=policy.default)
+            from_addr = envelope.mail_from or msg.get("From", DEFAULT_SENDER)
+            to_addrs = list(envelope.rcpt_tos)
+            subject = str(msg.get("Subject", "(No subject)"))
+            body_text = ""
+            body_html = ""
+            attachments = []
+
+            if msg.is_multipart():
+                for part in msg.walk():
+                    ctype = part.get_content_type()
+                    disp = str(part.get("Content-Disposition", ""))
+                    if "attachment" in disp:
+                        raw = part.get_payload(decode=True) or b""
+                        attachments.append(
+                            {
+                                "@odata.type": "#microsoft.graph.fileAttachment",
+                                "name": part.get_filename() or "attachment",
+                                "contentType": ctype,
+                                "contentBytes": base64.b64encode(raw).decode("ascii"),
+                            }
+                        )
+                    elif ctype == "text/html" and not body_html:
+                        body_html = part.get_content()
+                    elif ctype == "text/plain" and not body_text:
+                        body_text = part.get_content()
+            else:
+                if msg.get_content_type() == "text/html":
+                    body_html = msg.get_content()
+                else:
+                    body_text = msg.get_content()
+
+            send_via_graph(
+                from_addr=from_addr,
+                to_addrs=to_addrs,
+                subject=subject,
+                body_text=body_text,
+                body_html=body_html,
+                attachments=attachments or None,
+            )
+            return "250 Message accepted and sent via Microsoft Graph"
+        except Exception as e:
+            print(f"[SMTP ERROR] {e}", flush=True)
+            return f"451 Temporary relay failure: {e}"
+
+
+class RelayHttpHandler(BaseHTTPRequestHandler):
+    def _send_json(self, code: int, data: dict):
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authorized(self) -> bool:
+        if not RELAY_API_KEY:
+            return True
+        auth = self.headers.get("Authorization", "")
+        return auth == f"Bearer {RELAY_API_KEY}"
+
+    def do_GET(self):
+        if self.path == "/health":
+            return self._send_json(200, {"ok": True, "service": "openinbox-m365-relay"})
+        if self.path == "/api/secret-status":
+            return self._send_json(200, secret_status())
+        return self._send_json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        if not self._authorized():
+            return self._send_json(401, {"error": "Unauthorized"})
+        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except json.JSONDecodeError:
+            return self._send_json(400, {"error": "Invalid JSON"})
+
+        if self.path == "/api/relay/send":
+            to = body.get("to") or []
+            if isinstance(to, str):
+                to = [to]
+            if not to:
+                return self._send_json(400, {"error": "'to' is required"})
+            try:
+                send_via_graph(
+                    from_addr=body.get("from", DEFAULT_SENDER),
+                    to_addrs=to,
+                    subject=body.get("subject", "(No subject)"),
+                    body_text=body.get("text", ""),
+                    body_html=body.get("html", ""),
+                    cc_addrs=body.get("cc"),
+                    bcc_addrs=body.get("bcc"),
+                    reply_to=body.get("replyTo"),
+                )
+                return self._send_json(200, {"ok": True, "sentVia": "microsoft365-graph"})
+            except Exception as e:
+                return self._send_json(502, {"ok": False, "error": str(e)})
+
+        if self.path == "/api/mailbox/ensure-alias":
+            # Placeholder hook: once Exchange Online certificate automation is mounted,
+            # this invokes Set-Mailbox -EmailAddresses @{add=...}.
+            addr = body.get("address", "")
+            return self._send_json(200, {"ok": True, "address": addr, "mode": "fallback-enabled"})
+
+        return self._send_json(404, {"error": "Not found"})
+
+    def log_message(self, format, *args):
+        print(f"[HTTP] {format % args}", flush=True)
+
+
+def main():
+    print(f"Starting OpenInbox M365 Relay (SMTP :{SMTP_PORT}, HTTP :{HTTP_PORT})", flush=True)
+    controller = Controller(
+        GraphSmtpHandler(),
+        hostname="0.0.0.0",
+        port=SMTP_PORT,
+        authenticator=authenticator,
+        auth_require_tls=False,
+    )
+    controller.start()
+    httpd = HTTPServer(("0.0.0.0", HTTP_PORT), RelayHttpHandler)
+    try:
+        httpd.serve_forever()
+    finally:
+        controller.stop()
+
+
+if __name__ == "__main__":
+    main()
