@@ -464,6 +464,36 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send_json(502, {"ok": False, "address": addr, "error": str(e)})
 
+        if self.path == "/api/mailbox/set-photo":
+            addr = (body.get("address") or "").strip().lower()
+            logo_url = (body.get("logoUrl") or "").strip()
+            if not addr or not logo_url:
+                return self._send_json(400, {"error": "address and logoUrl required"})
+            try:
+                img_req = urllib.request.Request(logo_url, method="GET")
+                with urllib.request.urlopen(img_req, timeout=20) as img_resp:
+                    img_bytes = img_resp.read()
+                    ctype = img_resp.headers.get_content_type() or "image/png"
+                if ctype not in ("image/png", "image/jpeg", "image/jpg"):
+                    ctype = "image/png"
+                token = get_graph_token()
+                filt = urllib.parse.quote(f"mail eq '{addr}' or userPrincipalName eq '{addr}'")
+                lookup_url = f"https://graph.microsoft.com/v1.0/users?$filter={filt}&$select=id,userPrincipalName"
+                lreq = urllib.request.Request(lookup_url, method="GET")
+                lreq.add_header("Authorization", f"Bearer {token}")
+                with urllib.request.urlopen(lreq, timeout=20) as lresp:
+                    found = json.loads(lresp.read().decode("utf-8")).get("value") or []
+                uid = found[0]["id"] if found else addr
+                put_url = f"https://graph.microsoft.com/v1.0/users/{urllib.parse.quote(uid)}/photo/$value"
+                preq = urllib.request.Request(put_url, data=img_bytes, method="PUT")
+                preq.add_header("Authorization", f"Bearer {token}")
+                preq.add_header("Content-Type", ctype)
+                with urllib.request.urlopen(preq, timeout=20) as presp:
+                    presp.read()
+                return self._send_json(200, {"ok": True, "address": addr, "userId": uid, "bytes": len(img_bytes)})
+            except Exception as e:
+                return self._send_json(502, {"ok": False, "address": addr, "error": str(e)})
+
         return self._send_json(404, {"error": "Not found"})
 
     def log_message(self, format, *args):
