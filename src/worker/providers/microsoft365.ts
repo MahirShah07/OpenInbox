@@ -1,5 +1,4 @@
 // Microsoft 365 (Graph API + optional Exchange Online automation bridge) sending adapter.
-import { singleLine } from '../mail/address';
 import {
   httpError,
   ProviderError,
@@ -114,44 +113,17 @@ export class Microsoft365Adapter implements ProviderAdapter {
       await this.ensureAlias(requestedFrom);
     }
 
-    const toRecipient = (a: { name: string; address: string }) => ({
-      emailAddress: a.name ? { address: a.address, name: singleLine(a.name) } : { address: a.address },
-    });
-
-    const attachments = m.attachments.map((att) => ({
-      '@odata.type': '#microsoft.graph.fileAttachment',
-      name: att.filename,
-      contentType: att.contentType,
-      contentBytes: toBase64(att.content),
-      isInline: Boolean(att.inline),
-      ...(att.contentId ? { contentId: att.contentId } : {}),
-    }));
-
-    const message: Record<string, unknown> = {
-      subject: m.subject,
-      body: {
-        contentType: m.html ? 'HTML' : 'Text',
-        content: m.html || m.text || '',
-      },
-      toRecipients: m.to.map(toRecipient),
-      ...(m.cc.length ? { ccRecipients: m.cc.map(toRecipient) } : {}),
-      ...(m.bcc.length ? { bccRecipients: m.bcc.map(toRecipient) } : {}),
-      ...(m.replyTo ? { replyTo: [toRecipient(m.replyTo)] } : {}),
-      ...(requestedFrom ? { from: toRecipient({ name: m.from.name, address: requestedFrom }) } : {}),
-      ...(attachments.length ? { attachments } : {}),
-      internetMessageHeaders: [
-        { name: 'X-OpenInbox-Message-ID', value: m.messageId },
-      ],
-    };
-
     const url = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/sendMail`;
+    // Send raw RFC 5322 MIME (base64 with Content-Type: text/plain) so Exchange Online
+    // preserves the exact Display Name and From address configured in OpenInbox.
+    const rawB64 = toBase64(new TextEncoder().encode(m.raw));
     const res = await fetch(url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
+        'Content-Type': 'text/plain',
       },
-      body: JSON.stringify({ message, saveToSentItems: true }),
+      body: rawB64,
     });
 
     if (!res.ok) {

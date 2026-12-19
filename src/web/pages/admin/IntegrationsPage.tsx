@@ -564,7 +564,7 @@ function credentialFields(type: ProviderType) {
       { key: 'clientSecret', label: 'Client secret value', placeholder: '', secret: true },
       { key: 'defaultSender', label: 'Default sender mailbox', placeholder: 'admin@reekhav.com' },
       { key: 'secretExpiry', label: 'Secret expiry reminder (YYYY-MM-DD)', placeholder: '2028-12-19' },
-      { key: 'automationApiUrl', label: 'Auto-alias bridge URL (optional)', placeholder: 'https://backend.mahirshah.dev' },
+      { key: 'automationApiUrl', label: 'Auto-alias bridge URL (optional)', placeholder: 'https://backend.mail.mahirshah.dev' },
     ];
   if (type === 'smtp')
     return [
@@ -929,7 +929,7 @@ function StorageSection() {
   const [bucket, setBucket] = useState('openinbox-mail');
   const [keyId, setKeyId] = useState('');
   const [secret, setSecret] = useState('');
-  const [tnUrl, setTnUrl] = useState('https://backend.mahirshah.dev/api/storage');
+  const [tnUrl, setTnUrl] = useState('https://backend.mail.mahirshah.dev/api/storage');
   const [tnKey, setTnKey] = useState('');
   const [ncUrl, setNcUrl] = useState('https://nextcloud.reekhav.com/remote.php/dav/files/mahir/OpenInbox');
   const [ncUser, setNcUser] = useState('mahir');
@@ -1076,7 +1076,7 @@ function StorageSection() {
                     );
                   }}
                 >
-                  <Input value={tnUrl} onChange={(e) => setTnUrl(e.target.value)} placeholder="https://backend.mahirshah.dev/api/storage" className="font-mono text-xs" required />
+                  <Input value={tnUrl} onChange={(e) => setTnUrl(e.target.value)} placeholder="https://backend.mail.mahirshah.dev/api/storage" className="font-mono text-xs" required />
                   <Input type="password" value={tnKey} onChange={(e) => setTnKey(e.target.value)} placeholder="Postgres Storage API Key" required />
                   <div>
                     <Button type="submit" variant="primary" loading={busy === 'tn-connect'}>
