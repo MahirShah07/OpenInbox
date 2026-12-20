@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ImageUp, KeyRound, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
+import { ImageUp, Info, KeyRound, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { del, get, patch, post, errorText } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
@@ -36,6 +36,7 @@ export function ApiKeysPage() {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<ApiKeyRow | null>(null);
   const [created, setCreated] = useState<CreatedToken | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
 
   if (keys.isLoading) return <PageSpinner />;
   const list = keys.data ?? [];
@@ -50,40 +51,38 @@ export function ApiKeysPage() {
         title="API & SMTP"
         description="Create API key tokens and OpenInbox SMTP credentials for existing emails or new send-only addresses."
         actions={
-          <Button variant="primary" icon={<Plus className="h-[15px] w-[15px]" />} onClick={() => setCreating(true)}>
-            Create API / SMTP key
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button icon={<Info className="h-[15px] w-[15px]" />} onClick={() => setInfoOpen(true)}>
+              Info
+            </Button>
+            <Button variant="primary" icon={<Plus className="h-[15px] w-[15px]" />} onClick={() => setCreating(true)}>
+              Create API / SMTP key
+            </Button>
+          </div>
         }
       />
 
-      <Card>
-        <CardHeader icon={<Server />} title="OpenInbox SMTP & HTTP Send Endpoints" description="Use any generated token below as your Bearer API key or SMTP password." />
-        <div className="grid gap-4 p-5 text-[13px] md:grid-cols-2">
-          <div className="rounded-lg border border-border bg-surface-2 p-3.5 space-y-1.5">
-            <div className="font-semibold text-fg">HTTP Send API (Works anywhere)</div>
-            <div className="font-mono text-xs text-muted break-all">POST {location.origin}/api/v1/send</div>
-            <div className="text-xs text-faint">Header: <code className="text-fg">Authorization: Bearer &lt;token&gt;</code></div>
-            <div className="text-xs text-faint">Body: <code className="text-fg">{`{"to":"user@example.com","subject":"Hi","text":"Hello"}`}</code></div>
-          </div>
-          <div className="rounded-lg border border-border bg-surface-2 p-3.5 space-y-1.5">
-            <div className="font-semibold text-fg">OpenInbox SMTP Server</div>
-            <div className="text-xs text-muted">Host: <code className="text-fg">backend.{location.host}</code> · Port: <code className="text-fg">31078</code> (STARTTLS / Plain)</div>
-            <div className="text-xs text-faint">Username: <code className="text-fg">&lt;your-sender-email&gt;</code></div>
-            <div className="text-xs text-faint">Password: <code className="text-fg">&lt;your-generated-token&gt;</code></div>
-          </div>
-        </div>
-      </Card>
-
       {created && (
         <Alert tone="success">
-          <div className="space-y-2">
-            <div className="font-semibold">Token created for {created.fromAddress} — copy it now (shown only once):</div>
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 font-mono text-xs text-fg">
-              <span className="min-w-0 flex-1 break-all">{created.token}</span>
-              <CopyButton text={created.token} />
-            </div>
-            <div className="text-xs text-muted">
-              SMTP Host: <b>backend.{location.host}</b> · Port: <b>31078</b> · Username: <b>{created.fromAddress}</b>
+          <div className="space-y-3">
+            <div className="font-semibold">API / SMTP key ready for {created.fromAddress} — copy your credentials now (shown only once):</div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-1.5 rounded-lg border border-border bg-surface p-3 text-xs">
+                <div className="font-semibold text-fg">SMTP Configuration</div>
+                <div>Host: <code className="text-fg">backend.{location.host}</code> · Port: <code className="text-fg">31078</code> (STARTTLS / Plain)</div>
+                <div>Username: <code className="text-fg">{created.fromAddress}</code></div>
+                <div className="flex items-center gap-2">
+                  <span>Password:</span>
+                  <code className="min-w-0 flex-1 break-all font-mono text-fg">{created.token}</code>
+                  <CopyButton text={created.token} />
+                </div>
+              </div>
+              <div className="space-y-1.5 rounded-lg border border-border bg-surface p-3 text-xs">
+                <div className="font-semibold text-fg">HTTP Send API</div>
+                <div className="font-mono break-all text-muted">POST {location.origin}/api/v1/send</div>
+                <div>Header: <code className="text-fg">Authorization: Bearer {created.token}</code></div>
+                <div className="font-mono text-[11px] text-muted break-all">{`{"to":"user@example.com","subject":"Hello","text":"Message"}`}</div>
+              </div>
             </div>
           </div>
         </Alert>
@@ -189,6 +188,39 @@ export function ApiKeysPage() {
             invalidate(['admin', 'api-keys']);
           }}
         />
+      )}
+
+      {infoOpen && (
+        <Dialog
+          open
+          onClose={() => setInfoOpen(false)}
+          title="API & SMTP Setup Instructions"
+          description="How to send email from apps and scripts using OpenInbox."
+          footer={
+            <Button variant="primary" onClick={() => setInfoOpen(false)}>
+              Done
+            </Button>
+          }
+        >
+          <div className="space-y-4 text-[13px]">
+            <div className="space-y-1.5 rounded-lg border border-border bg-surface-2 p-3.5">
+              <div className="font-semibold text-fg">1. Create a key</div>
+              <p className="text-xs text-muted">Click <b>Create API / SMTP key</b>, pick an existing email or create a new send-only address (e.g. <code>noreply-app@domain</code>), and copy the generated <code>oi_tok_...</code> token.</p>
+            </div>
+            <div className="space-y-1.5 rounded-lg border border-border bg-surface-2 p-3.5">
+              <div className="font-semibold text-fg">2. Connect via SMTP (TrueNAS, Gitea, Nextcloud, etc.)</div>
+              <div className="text-xs text-muted">Host: <code className="text-fg">backend.{location.host}</code> · Port: <code className="text-fg">31078</code> (STARTTLS / Plain)</div>
+              <div className="text-xs text-muted">Username: <code className="text-fg">&lt;your-sender-email&gt;</code></div>
+              <div className="text-xs text-muted">Password: <code className="text-fg">&lt;your-generated-token&gt;</code></div>
+            </div>
+            <div className="space-y-1.5 rounded-lg border border-border bg-surface-2 p-3.5">
+              <div className="font-semibold text-fg">3. Or send via HTTP API (Works anywhere)</div>
+              <div className="font-mono text-xs text-muted break-all">POST {location.origin}/api/v1/send</div>
+              <div className="text-xs text-muted">Header: <code className="text-fg">Authorization: Bearer &lt;your-generated-token&gt;</code></div>
+              <div className="font-mono text-[11px] text-muted break-all">{`{"to":"user@example.com","subject":"Hello","text":"Message body"}`}</div>
+            </div>
+          </div>
+        </Dialog>
       )}
     </div>
   );
