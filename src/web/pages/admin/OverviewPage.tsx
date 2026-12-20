@@ -30,7 +30,7 @@ import { bytes, num, timeAgo } from '../../lib/format';
 import type { CloudflareUsage, Overview } from '../../lib/types';
 import { PROVIDER_INFO } from '../../../shared/constants';
 import { BarChart, Gauge, Sparkline } from '../../components/charts';
-import { Card, CardHeader, EmptyState, IconTile, Meter, PageHeader, PageSpinner, Skeleton, StatusDot } from '../../components/ui/misc';
+import { Card, CardHeader, EmptyState, IconTile, Meter, PageHeader, PageSpinner, StatusDot } from '../../components/ui/misc';
 import { Button } from '../../components/ui/button';
 import { cn, storageGet, storageSet } from '../../lib/utils';
 import { ActivityRow } from './ActivityPage';

@@ -73,7 +73,7 @@ export function UsersPage() {
   const refresh = useRefresh();
   const { widths, startResize } = useResizableColumns('oi.users.cols', [280, 90, 200, 90, 120], 70, 480);
   const gridTemplate = `${widths[0]}px ${widths[1]}px ${widths[2]}px ${widths[3]}px ${widths[4]}px 20px`;
-  const saveAvatar = async (id: string, avatarUrl: string) => {
+  const saveAvatar = async (id: number, avatarUrl: string) => {
     await patch(`/admin/users/${id}`, { avatarUrl });
     refresh();
   };
@@ -275,7 +275,7 @@ function UserDetail({ user, users }: { user: UserSummary; users: UserSummary[] }
           shape="circle"
           sizeClass="h-[52px] w-[52px]"
           fallback={<Avatar name={user.name} address={user.email} size={52} />}
-          onSave={(url) => void run('avatar', () => patch(`/admin/users/${user.id}`, { avatarUrl: url }).then(refresh), url ? 'Photo updated' : 'Photo removed')}
+          onSave={(url) => void run('avatar', () => patch(`/admin/users/${user.id}`, { avatarUrl: url }).then(() => { void refresh(); }), url ? 'Photo updated' : 'Photo removed')}
         />
         <div className="min-w-0 flex-1">
           <h1 className="flex flex-wrap items-center gap-2 text-[22px] leading-tight font-semibold tracking-[-0.02em]">
@@ -291,7 +291,7 @@ function UserDetail({ user, users }: { user: UserSummary; users: UserSummary[] }
             {user.email} · added {new Date(user.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · {user.lastLoginAt ? `last signed in ${timeAgo(user.lastLoginAt)}` : 'never signed in'}
           </p>
         </div>
-        <UserAvatarButton user={user} onSaved={refresh} />
+        <UserAvatarButton user={user} onSaved={async () => { await refresh(); }} />
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">

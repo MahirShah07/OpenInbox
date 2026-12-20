@@ -229,7 +229,7 @@ admin.delete('/mailboxes/:id', async (c) => {
             const mxRecs = await cf.get<{ id: string; type: string; content: string }[]>(`/zones/${dom.zone_id}/dns_records?type=MX&per_page=100`);
             for (const rec of mxRecs ?? []) {
               if (/mx\.cloudflare\.net/i.test(rec.content)) {
-                await cf.delete(`/zones/${dom.zone_id}/dns_records/${rec.id}`).catch(() => undefined);
+                await cf.request('DELETE', `/zones/${dom.zone_id}/dns_records/${rec.id}`).catch(() => undefined);
               }
             }
           }
@@ -413,8 +413,8 @@ admin.get('/domains/:id/dns-records', async (c) => {
   const d = await getDomain(c.env.DB, id);
   const settings = await settingsOf(c);
   const cf = await requireCf(c.env, settings);
-  const zone = await inspectZone(cf, d.cloudflare_zone_id, settings.cfWorkerName);
-  const allRecs = await cf.get<{ type: string; name: string; content: string; priority?: number }[]>(`/zones/${d.cloudflare_zone_id}/dns_records?per_page=100`);
+  const zone = await inspectZone(cf, d.zone_id, settings.cfWorkerName);
+  const allRecs = await cf.get<{ type: string; name: string; content: string; priority?: number }[]>(`/zones/${d.zone_id}/dns_records?per_page=100`);
   const mailRecs = (allRecs ?? [])
     .filter((r) => r.type === 'MX' || (r.type === 'TXT' && /spf|dmarc|dkim|ms=|v=verify/i.test(r.content)) || (r.type === 'CNAME' && /domainkey|autodiscover|mail|outlook/i.test(r.name + r.content)))
     .map((r) => {
@@ -760,7 +760,7 @@ admin.post('/storage/test', async (c) => {
 const M365_EXCHANGE_CER_B64 =
   'MIIDJDCCAgygAwIBAgIQTuFWpoQnUpZAoUejoXXLRDANBgkqhkiG9w0BAQsFADAlMSMwIQYDVQQDDBpPcGVuSW5ib3gtTWFpbC1FeGNoYW5nZUFwcDAeFw0yNjEyMTkwNzQyMDFaFw0yODEyMTkwNzUyMDFaMCUxIzAhBgNVBAMMGk9wZW5JbmJveC1NYWlsLUV4Y2hhbmdlQXBwMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxL9V/rXFLgc7HJGfs8+/ZX9RIrOkR51hSig2gMXV2q8Lo/Oh0Y0ttvJURtbxseb8cz0GutF1hmXG1BPY9afpMJqB/mlzbS7WopqPrRUwyuVw/YsCe4geUZLyZ1nbp+62IP0TQNU7Knw1zmN1PoJ2N6h7VMJ4cF6QROAhvLguuwTtPUxFx7AXx2B7GAoL7017IfPfTOUAJRfabEcg+6LJm8gZcFZs7oKg+SjDBxYggqqNjlVFp2YEu04H0YLP6f8BNRZ+OPDeU/G/wSD04S26zm9IktcED3q1zpvfzkAi4r8q/l5KgBo2/24Jx1NrSFn2AX3lcP5zjWeEK/IFhmOZRQIDAQABo1AwTjAOBgNVHQ8BAf8EBAMCBaAwHQYDVR0lBBYwFAYIKwYBBQUHAwIGCCsGAQUFBwMBMB0GA1UdDgQWBBT7I1tkrWQm8gTTELE+tozaNQawOTANBgkqhkiG9w0BAQsFAAOCAQEAbx1mZSurDtRgsTAKxHkZ2Ws/nEvKyjdZco0Xv1rjRYc0FpqXrPlw2AS6GT1bIsvcRg5QsesaeArQkQjadBowf0s76aJP1sv/oO9bCVG/lUI08ZiFjeTpz8xMbPHVNTjtHz7DPD3GWLBGY2uVGVpjZahd4SY67vf4+/oF4eq2cZrIRU6xEpWg/CG9tY8g29dleldzQAAvXyKUxJuBDYzPMGk7c96HBXYoikRLx3KtL/r8WX3OtlgasYo3h+Zey9+X6o3NjWtVcE2vQ30a86UI/kgmiHjBVhcXkv2HjXY2B7a5LDAp4q9jVacAHOWFRfj1zuakRGPBrEwMyeUaZDwsXA==';
 
-admin.get('/m365/cert', (c) => {
+admin.get('/m365/cert', (_c) => {
   const bytes = Uint8Array.from(atob(M365_EXCHANGE_CER_B64), (ch) => ch.charCodeAt(0));
   return new Response(bytes, {
     headers: {

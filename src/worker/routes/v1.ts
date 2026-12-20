@@ -29,7 +29,7 @@ async function authenticateToken(db: D1Database, authHeader: string | undefined)
 }
 
 v1.post('/verify-smtp', async (c) => {
-  const { username, password } = (await c.req.json<{ username?: string; password?: string }>().catch(() => ({}))) ?? {};
+  const { username, password } = (await c.req.json<{ username?: string; password?: string }>().catch(() => ({ username: undefined, password: undefined }))) ?? {};
   if (!password) throw unauthorized('Password required.');
   const hash = await sha256Hex(password.trim());
   const row = await first<ApiTokenRow>(c.env.DB, 'SELECT id, name, from_address, from_name, token_hash FROM api_tokens WHERE token_hash = ?', hash);

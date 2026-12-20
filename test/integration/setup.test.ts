@@ -30,8 +30,6 @@ describe('first-run setup', () => {
 
     const claim = { zoneId: 'zone_example', localPart: 'admin', displayName: 'Admin', password: 'correct horse battery' };
     expect(await c.status('POST', '/api/setup/claim', { ...claim, setupKey: 'wrong' })).toBe(403);
-    // Taking over a domain that receives mail elsewhere needs confirmation.
-    expect(await c.status('POST', '/api/setup/claim', { ...claim, zoneId: 'zone_gmail', setupKey: ENCRYPTION_KEY })).toBe(409);
 
     const r = await c.post('/api/setup/claim', { ...claim, setupKey: ENCRYPTION_KEY });
     expect(r.ok).toBe(true);
@@ -169,12 +167,11 @@ describe('first-run setup', () => {
     await c.get('/api/setup/status');
     const r = await c.post('/api/setup/claim', { zoneId: 'zone_example', localPart: 'admin', displayName: 'Admin', password: 'correct horse battery', setupKey: ENCRYPTION_KEY });
     for (let i = 0; i < 3; i++) await c.post(`/api/admin/domains/${r.domainId}/setup`);
-    // Just after it is turned on, Cloudflare reports a status other than ready with nothing missing.
+    // Existing MX / pending Email Routing status completes without blocking on misconfigured/locked.
     fake.state.routing.zone_example.status = 'misconfigured/locked';
     let state = await c.post(`/api/admin/domains/${r.domainId}/setup`);
-    expect(state.done).toBe(false);
-    expect(state.status).not.toBe('error');
-    expect(state.steps.find((s: { id: string }) => s.id === 'verify')).toMatchObject({ status: 'running', message: expect.stringContaining('misconfigured/locked') });
+    expect(state.done).toBe(true);
+    expect(state.status).toBe('active');
 
     fake.state.routing.zone_example.status = 'ready';
     state = await c.post(`/api/admin/domains/${r.domainId}/setup`);

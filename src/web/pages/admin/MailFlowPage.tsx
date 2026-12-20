@@ -72,8 +72,6 @@ function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 }
 
-const grid = 'grid grid-cols-[64px_minmax(0,1fr)_88px] items-center gap-3.5 px-[18px] md:grid-cols-[76px_minmax(0,2.2fr)_minmax(0,1.6fr)_100px_minmax(0,1.4fr)]';
-
 export function MailFlowPage() {
   const [tab, setTab] = useState<'inbound' | 'cloudflare' | 'failures'>('inbound');
   const [filter, setFilter] = useState('');

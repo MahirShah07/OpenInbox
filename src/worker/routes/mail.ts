@@ -47,7 +47,7 @@ export const mail = new Hono<AppBindings>();
 
 mail.get('/mailboxes/:id/m365-ready', async (c) => {
   const id = intParam(c, 'id');
-  await assertMailbox(c, id, 'send');
+  await assertMailbox(c.env.DB, currentUser(c), id, true);
   const m = await getMailbox(c.env.DB, id);
   const addr = (c.req.query('address') || m.address).trim().toLowerCase();
   const m365Row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' AND status != 'disabled' LIMIT 1");

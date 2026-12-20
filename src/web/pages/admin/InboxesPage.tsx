@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, AtSign, ChevronRight, ExternalLink, ImageUp, Inbox, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowLeft, AtSign, ChevronRight, ExternalLink, Inbox, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
 import { del, get, patch, post, put, errorText } from '../../lib/api';
 import { num } from '../../lib/format';
 import { useAction, useInvalidate, useResizableColumns } from '../../lib/hooks';
 import { cn } from '../../lib/utils';
 import type { DomainInfo, MailboxAdmin, UserSummary } from '../../lib/types';
-import { HoverLogoPicker, ImageCropperModal } from '../../components/ImageCropperModal';
+import { HoverLogoPicker } from '../../components/ImageCropperModal';
 import { Button, IconButton } from '../../components/ui/button';
 import { AddressInput, ChoiceCards, Field, Input, SegmentedControl, Switch, Tick } from '../../components/ui/form';
 import { Alert, Avatar, Card, CardHeader, EmptyState, PageHeader, PageSpinner } from '../../components/ui/misc';
@@ -29,29 +29,6 @@ function useDomains() {
 function useRefresh() {
   const invalidate = useInvalidate();
   return () => invalidate(['admin', 'mailboxes'], ['admin', 'users'], ['mailboxes'], ['admin', 'overview']);
-}
-
-function LogoUploadButton({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button type="button" size="sm" icon={<ImageUp className="h-3.5 w-3.5" />} onClick={() => setOpen(true)}>
-        Upload
-      </Button>
-      <ImageCropperModal
-        open={open}
-        title="Crop mailbox logo"
-        shape="rounded"
-        initialUrl={value}
-        title="Upload Logo"
-        onClose={() => setOpen(false)}
-        onSave={(dataUrl) => {
-          onChange(dataUrl);
-          setOpen(false);
-        }}
-      />
-    </>
-  );
 }
 
 function TypeChip({ kind }: { kind: MailboxAdmin['kind'] }) {
@@ -82,7 +59,7 @@ export function InboxesPage() {
   const refresh = useRefresh();
   const { widths, startResize } = useResizableColumns('oi.inboxes.cols', [280, 110, 150, 180, 70], 60, 480);
   const gridTemplate = `${widths[0]}px ${widths[1]}px ${widths[2]}px ${widths[3]}px ${widths[4]}px 20px`;
-  const saveLogo = async (id: string, logoUrl: string) => {
+  const saveLogo = async (id: number, logoUrl: string) => {
     await patch(`/admin/mailboxes/${id}`, { logoUrl });
     refresh();
   };

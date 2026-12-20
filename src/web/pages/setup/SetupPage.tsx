@@ -9,7 +9,7 @@ import { ACCOUNT_TOKENS_URL, tokenTemplateUrl, TOKEN_PERMISSIONS } from '../../.
 import type { DomainSetupStep, PermissionCheck, ZoneInspection } from '../../lib/types';
 import { LogoMark } from '../../components/Logo';
 import { Button } from '../../components/ui/button';
-import { Checkbox, Field, Input, PasswordInput, Select } from '../../components/ui/form';
+import { Field, Input, PasswordInput, Select } from '../../components/ui/form';
 import { Alert, Badge, Card, CopyButton } from '../../components/ui/misc';
 import { PasswordStrength } from '../../components/PasswordStrength';
 
@@ -712,15 +712,11 @@ function AdminStage({
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [setupKey, setSetupKey] = useState('');
-  const [replaceMx, setReplaceMx] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const zone = zones.find((z) => z.id === zoneId);
   const inspection = useQuery({ queryKey: ['zone', zoneId], queryFn: () => get<ZoneInspection>(`/setup/zones/${zoneId}`), enabled: !!zoneId, retry: false });
   const mx = inspection.data;
-  const needsConfirm = mx?.mxState === 'other';
-
-  useEffect(() => setReplaceMx(false), [zoneId]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
