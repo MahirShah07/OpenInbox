@@ -9,7 +9,7 @@ import { cn } from '../../lib/utils';
 import { LABEL_COLORS } from '../../../shared/constants';
 import type { Label, Mailbox } from '../../lib/types';
 import { Button } from '../../components/ui/button';
-import { Checkbox, Field, Input, SegmentedControl, Select, Switch, Textarea } from '../../components/ui/form';
+import { Checkbox, CustomSelect, Field, Input, SegmentedControl, Switch, Textarea } from '../../components/ui/form';
 import { Alert, Card, CardHeader, EmptyState, PageHeader, PageSpinner } from '../../components/ui/misc';
 import { Dialog } from '../../components/ui/overlay';
 import { labelChip, labelDot } from '../mail/labels';
@@ -56,13 +56,12 @@ export function MailboxSettings({ section }: { section: MailSection }) {
         description={meta.description}
         actions={
           boxes.data.length > 1 && (
-            <Select value={box.id} onChange={(e) => setParams({ inbox: e.target.value }, { replace: true })} className="min-w-64" aria-label="Inbox">
-              {boxes.data.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.address}
-                </option>
-              ))}
-            </Select>
+            <CustomSelect
+              value={String(box.id)}
+              onChange={(v) => setParams({ inbox: v }, { replace: true })}
+              options={boxes.data.map((b) => ({ value: String(b.id), label: b.address }))}
+              className="min-w-64"
+            />
           )
         }
       />
@@ -379,10 +378,15 @@ function FilterDialog({ box, filter, onClose, onSaved }: { box: Mailbox; filter:
         <div className="space-y-3 rounded-lg border border-border p-4">
           <div className="flex items-center gap-2 text-[13px] font-medium">
             When mail matches
-            <Select value={c.match ?? 'all'} onChange={(e) => setC({ match: e.target.value as 'all' | 'any' })} className="h-8 w-auto">
-              <option value="all">all</option>
-              <option value="any">any</option>
-            </Select>
+            <CustomSelect
+              value={c.match ?? 'all'}
+              onChange={(v) => setC({ match: v as 'all' | 'any' })}
+              options={[
+                { value: 'all', label: 'all' },
+                { value: 'any', label: 'any' },
+              ]}
+              className="w-24"
+            />
             of these:
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -400,20 +404,26 @@ function FilterDialog({ box, filter, onClose, onSaved }: { box: Mailbox; filter:
           <div className="text-[13px] font-medium">Do this:</div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Move to">
-              <Select value={a.folder ?? ''} onChange={(e) => setA({ folder: (e.target.value || undefined) as Filter['actions']['folder'] })}>
-                <option value="">Keep in Inbox</option>
-                <option value="archive">Archive (skip the inbox)</option>
-                <option value="spam">Spam</option>
-                <option value="trash">Trash</option>
-              </Select>
+              <CustomSelect
+                value={a.folder ?? ''}
+                onChange={(v) => setA({ folder: (v || undefined) as Filter['actions']['folder'] })}
+                options={[
+                  { value: '', label: 'Keep in Inbox' },
+                  { value: 'archive', label: 'Archive (skip the inbox)' },
+                  { value: 'spam', label: 'Spam' },
+                  { value: 'trash', label: 'Trash' },
+                ]}
+              />
             </Field>
             <Field label="Apply label">
-              <Select value={a.labelIds?.[0] ?? ''} onChange={(e) => setA({ labelIds: e.target.value ? [Number(e.target.value)] : undefined })}>
-                <option value="">None</option>
-                {box.labels.map((l) => (
-                  <option key={l.id} value={l.id}>{l.name}</option>
-                ))}
-              </Select>
+              <CustomSelect
+                value={a.labelIds?.[0] ? String(a.labelIds[0]) : ''}
+                onChange={(v) => setA({ labelIds: v ? [Number(v)] : undefined })}
+                options={[
+                  { value: '', label: 'None' },
+                  ...box.labels.map((l) => ({ value: String(l.id), label: l.name })),
+                ]}
+              />
             </Field>
           </div>
           <div className="flex flex-wrap gap-5">

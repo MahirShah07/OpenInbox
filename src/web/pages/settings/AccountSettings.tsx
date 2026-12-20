@@ -67,7 +67,7 @@ function Profile() {
             value={user?.avatarUrl}
             shape="circle"
             sizeClass="h-14 w-14"
-            title="Profile photo (upload or paste link)"
+            title="Upload Logo"
             fallback={<Avatar name={user?.name ?? ''} address={user?.email ?? ''} size={56} />}
             onSave={(url) => run('avatar', () => patch('/account', { avatarUrl: url }).then(refresh), url ? 'Photo updated' : 'Photo removed')}
           />

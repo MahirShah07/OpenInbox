@@ -43,6 +43,7 @@ function LogoUploadButton({ value, onChange }: { value: string; onChange: (v: st
         title="Crop mailbox logo"
         shape="rounded"
         initialUrl={value}
+        title="Upload Logo"
         onClose={() => setOpen(false)}
         onSave={(dataUrl) => {
           onChange(dataUrl);
@@ -336,11 +337,16 @@ function CreateInboxDialog({ domains, onClose, onCreated }: { domains: DomainInf
         <Field label="Display name" id="dn" hint="The sender name on mail sent from this inbox.">
           <Input id="dn" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Acme Support" />
         </Field>
-        <Field label="Mailbox logo (optional)" id="logo-new" hint="Upload & crop any image format in-browser, or paste an image URL.">
-          <div className="flex items-center gap-2.5">
-            {logoUrl && <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover" />}
-            <Input id="logo-new" value={logoUrl.startsWith('data:') ? 'Cropped image ready' : logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://mahirshah.dev/logo.png" />
-            <LogoUploadButton value={logoUrl} onChange={setLogoUrl} />
+        <Field label="Logo (optional)">
+          <div className="flex items-center gap-3">
+            <HoverLogoPicker
+              value={logoUrl}
+              title="Upload Logo"
+              sizeClass="h-10 w-10"
+              fallback={<AtSign className="h-4 w-4 text-muted" />}
+              onSave={setLogoUrl}
+            />
+            <span className="text-xs text-muted">Click the logo to upload, crop, or paste an image link.</span>
           </div>
         </Field>
         <Field label="Type" hint="Shared inboxes add assignment and internal notes for teams.">
@@ -399,10 +405,24 @@ function InboxDetail({ mailbox, domains }: { mailbox: MailboxAdmin; domains: Dom
         <ArrowLeft className="h-3.5 w-3.5" />
         Inboxes
       </Link>
-      <PageHeader
-        title={mailbox.address}
-        description={`${mailbox.kind === 'shared' ? 'Shared inbox' : 'Personal inbox'} · created ${new Date(mailbox.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · ${num(mailbox.threads)} ${mailbox.threads === 1 ? 'conversation' : 'conversations'}${mailbox.isCatchAll ? ' · catch-all for its domain' : ''}`}
-      />
+      <div className="flex flex-wrap items-center gap-4">
+        <HoverLogoPicker
+          value={logoUrl}
+          title="Upload Logo"
+          sizeClass="h-12 w-12"
+          fallback={<span className="grid h-12 w-12 place-items-center rounded-lg bg-surface-2 text-muted">{mailbox.kind === 'shared' ? <UsersRound className="h-5 w-5" /> : <AtSign className="h-5 w-5" />}</span>}
+          onSave={(url) => {
+            setLogoUrl(url);
+            void run('logo', () => patch(`/admin/mailboxes/${mailbox.id}`, { logoUrl: url }).then(refresh), url ? 'Logo updated' : 'Logo removed');
+          }}
+        />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[22px] leading-tight font-semibold tracking-[-0.02em]">{mailbox.address}</h1>
+          <p className="mt-1 text-[13px] text-muted">
+            {`${mailbox.kind === 'shared' ? 'Shared inbox' : 'Personal inbox'} · created ${new Date(mailbox.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · ${num(mailbox.threads)} ${mailbox.threads === 1 ? 'conversation' : 'conversations'}${mailbox.isCatchAll ? ' · catch-all for its domain' : ''}`}
+          </p>
+        </div>
+      </div>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex flex-col gap-4">
           <Card>
@@ -413,13 +433,6 @@ function InboxDetail({ mailbox, domains }: { mailbox: MailboxAdmin; domains: Dom
               </Field>
               <Field label="Display name" id="mdn" hint="The sender name on mail sent from this inbox.">
                 <Input id="mdn" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-              </Field>
-              <Field label="Mailbox logo (optional)" id="mlogo" className="sm:col-span-2" hint="Upload & crop any image format in-browser, or paste an image URL.">
-                <div className="flex items-center gap-2.5">
-                  {logoUrl && <img src={logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover" />}
-                  <Input id="mlogo" value={logoUrl.startsWith('data:') ? 'Cropped image ready' : logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://mahirshah.dev/logo.png" />
-                  <LogoUploadButton value={logoUrl} onChange={setLogoUrl} />
-                </div>
               </Field>
               <Field label="Type" className="sm:col-span-2">
                 <ChoiceCards value={kind} onChange={setKind} options={KIND_OPTIONS} />

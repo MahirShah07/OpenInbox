@@ -16,13 +16,14 @@ interface ImageCropperModalProps {
 
 export function ImageCropperModal({
   open,
-  title = 'Upload & Crop Image',
+  title = 'Upload Logo',
   shape = 'rounded',
   initialUrl,
   onClose,
   onSave,
 }: ImageCropperModalProps) {
   const [imgEl, setImgEl] = useState<HTMLImageElement | null>(null);
+  const [loadedUrl, setLoadedUrl] = useState('');
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -33,8 +34,10 @@ export function ImageCropperModal({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const loadSrc = (src: string) => {
+  const loadSrc = (src: string, clearInput = false) => {
     setError('');
+    setLoadedUrl(src);
+    if (clearInput) setPasteUrl('');
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -43,15 +46,32 @@ export function ImageCropperModal({
       setRotation(0);
       setOffset({ x: 0, y: 0 });
     };
-    img.onerror = () => setError('Could not load that image format or URL.');
+    img.onerror = () => {
+      if (/^https?:\/\//i.test(src)) {
+        const plain = new Image();
+        plain.onload = () => {
+          setImgEl(plain);
+          setZoom(1);
+          setRotation(0);
+          setOffset({ x: 0, y: 0 });
+        };
+        plain.onerror = () => setError('Could not load that image format or URL.');
+        plain.src = src;
+      } else {
+        setError('Could not load that image format or URL.');
+      }
+    };
     img.src = src;
   };
 
   useEffect(() => {
     if (!open) return;
-    setPasteUrl(initialUrl && !initialUrl.startsWith('data:') ? initialUrl : '');
+    setPasteUrl('');
     if (initialUrl) loadSrc(initialUrl);
-    else setImgEl(null);
+    else {
+      setImgEl(null);
+      setLoadedUrl('');
+    }
   }, [open, initialUrl]);
 
   const handleFile = (file: File) => {
@@ -126,11 +146,16 @@ export function ImageCropperModal({
     ctx.drawImage(imgEl, -imgEl.naturalWidth / 2, -imgEl.naturalHeight / 2);
     ctx.restore();
 
-    let dataUrl = out.toDataURL('image/webp', 0.9);
-    if (!dataUrl.startsWith('data:image/webp')) {
-      dataUrl = out.toDataURL('image/png');
+    try {
+      let dataUrl = out.toDataURL('image/webp', 0.9);
+      if (!dataUrl.startsWith('data:image/webp')) {
+        dataUrl = out.toDataURL('image/png');
+      }
+      onSave(dataUrl);
+    } catch {
+      if (loadedUrl) onSave(loadedUrl);
+      else setError('Could not export image.');
     }
-    onSave(dataUrl);
   };
 
   return (
@@ -244,6 +269,19 @@ export function ImageCropperModal({
             <Input
               value={pasteUrl}
               onChange={(e) => setPasteUrl(e.target.value)}
+              onPaste={(e) => {
+                const text = e.clipboardData.getData('text').trim();
+                if (/^(https?:\/\/|data:image\/)/i.test(text)) {
+                  e.preventDefault();
+                  loadSrc(text, true);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && pasteUrl.trim()) {
+                  e.preventDefault();
+                  loadSrc(pasteUrl.trim(), true);
+                }
+              }}
               placeholder="Or paste image URL (https://...)"
               className="pl-8 text-xs"
             />
@@ -253,12 +291,7 @@ export function ImageCropperModal({
             disabled={!pasteUrl.trim()}
             onClick={() => {
               const u = pasteUrl.trim();
-              if (/^https?:\/\//i.test(u)) {
-                onSave(u);
-                onClose();
-              } else {
-                loadSrc(u);
-              }
+              if (u) loadSrc(u, true);
             }}
           >
             Use link
@@ -297,7 +330,7 @@ export function ImageCropperModal({
 export function HoverLogoPicker({
   value,
   fallback,
-  title = 'Upload or paste image link',
+  title = 'Upload Logo',
   shape = 'rounded',
   sizeClass = 'h-9 w-9',
   onSave,

@@ -165,6 +165,8 @@ function InboundLog({ status, filter }: { status: string; filter: string }) {
 
 function CloudflareLog({ filter }: { filter: string }) {
   const log = useQuery({ queryKey: ['admin', 'mailflow', 'cf'], queryFn: () => get<{ available: boolean; reason?: string; events: CfEvent[] }>('/admin/mailflow/cloudflare') });
+  const { widths, startResize } = useResizableColumns('oi.mailflow.cf.cols', [76, 260, 220, 104, 180], 60, 520);
+  const gridTemplate = `${widths[0]}px ${widths[1]}px ${widths[2]}px ${widths[3]}px ${widths[4]}px`;
   const q = filter.trim().toLowerCase();
   if (log.isLoading) return <PageSpinner />;
   if (!log.data?.available) return <Alert tone="warning">{log.data?.reason ?? 'Unavailable.'}</Alert>;
@@ -178,22 +180,29 @@ function CloudflareLog({ filter }: { filter: string }) {
           Refresh
         </Button>
       </div>
-      <Card className="overflow-hidden">
+      <Card className="overflow-x-auto">
         {!log.data.events.length ? (
           <EmptyState icon={<Waypoints />} title="No events in the last 24 hours">
             Deliveries, rejections and spam show up here as mail arrives.
           </EmptyState>
         ) : (
           <>
-            <div className={cn(grid, 'h-9 border-b border-border bg-surface-2 text-xs font-medium text-faint')}>
-              <span>Time</span>
-              <span>From → To</span>
-              <span className="max-md:hidden">Subject</span>
-              <span>Outcome</span>
-              <span className="max-md:hidden">Authentication</span>
+            <div style={{ gridTemplateColumns: gridTemplate }} className="grid h-9 items-center gap-3.5 border-b border-border bg-surface-2 px-[18px] text-xs font-medium text-faint max-md:!grid-cols-[64px_minmax(0,1fr)_88px]">
+              {(['Time', 'From → To', 'Subject', 'Outcome', 'Authentication'] as const).map((label, idx) => (
+                <div key={label} className={cn('relative flex h-full items-center pr-2 select-none', (idx === 2 || idx === 4) && 'max-md:hidden')}>
+                  <span className="truncate">{label}</span>
+                  <span
+                    role="separator"
+                    aria-orientation="vertical"
+                    onMouseDown={(e) => startResize(idx, e)}
+                    title="Drag to resize column"
+                    className="absolute top-0 right-0 bottom-0 w-2 cursor-col-resize hover:bg-primary/40"
+                  />
+                </div>
+              ))}
             </div>
             {rows.map((e, i) => (
-              <div key={i} className={cn(grid, 'min-h-10 border-b border-border py-1.5 text-[12.5px]')}>
+              <div key={i} style={{ gridTemplateColumns: gridTemplate }} className="grid min-h-10 items-center gap-3.5 border-b border-border px-[18px] py-1.5 text-[12.5px] max-md:!grid-cols-[64px_minmax(0,1fr)_88px]">
                 <span className="font-mono text-xs text-muted tabular-nums" title={e.datetime}>
                   {clock(Date.parse(e.datetime))}
                 </span>

@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ImageUp, Info, KeyRound, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Info, KeyRound, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { del, get, patch, post, errorText } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useAction, useInvalidate, useResizableColumns } from '../../lib/hooks';
 import type { DomainInfo, MailboxAdmin } from '../../lib/types';
-import { HoverLogoPicker, ImageCropperModal } from '../../components/ImageCropperModal';
+import { HoverLogoPicker } from '../../components/ImageCropperModal';
 import { Button, IconButton } from '../../components/ui/button';
 import { AddressInput, CustomSelect, Field, Input, SegmentedControl } from '../../components/ui/form';
 import { Alert, Card, CardHeader, CopyButton, EmptyState, PageHeader, PageSpinner } from '../../components/ui/misc';
@@ -108,9 +108,11 @@ export function ApiKeysPage() {
         <Card className="overflow-x-auto">
           <div style={{ gridTemplateColumns: gridTemplate }} className="hidden items-center gap-4 border-b border-border bg-surface-2 px-5 h-[38px] text-xs font-medium text-faint md:grid">
             {(['Name & Logo', 'Sender email', 'Token', 'Last used'] as const).map((label, idx) => (
-              <div key={label} className="relative flex items-center pr-2 select-none">
+              <div key={label} className="relative flex h-full items-center pr-2 select-none">
                 <span className="truncate">{label}</span>
                 <span
+                  role="separator"
+                  aria-orientation="vertical"
                   onMouseDown={(e) => startResize(idx, e)}
                   title="Drag to resize column"
                   className="absolute top-0 right-0 bottom-0 w-2 cursor-col-resize hover:bg-primary/40"
@@ -120,11 +122,11 @@ export function ApiKeysPage() {
             <span />
           </div>
           {list.map((k) => (
-            <div key={k.id} style={{ gridTemplateColumns: gridTemplate }} className="grid grid-cols-[minmax(0,1fr)_108px] items-center gap-4 border-b border-border px-5 py-3 text-[13px] last:border-b-0 max-md:!grid-cols-[minmax(0,1fr)_108px]">
+            <div key={k.id} style={{ gridTemplateColumns: gridTemplate }} className="grid grid-cols-[minmax(0,1fr)_108px] items-center gap-4 border-b border-border px-5 py-3 text-[13px] transition-colors last:border-b-0 hover:bg-surface-2 max-md:!grid-cols-[minmax(0,1fr)_108px]">
               <div className="flex min-w-0 items-center gap-3">
                 <HoverLogoPicker
                   value={k.logoUrl}
-                  title={`Logo for ${k.name}`}
+                  title="Upload Logo"
                   fallback={<KeyRound className="h-4 w-4 text-muted" />}
                   onSave={(url) => run('logo', () => patch(`/admin/api-keys/${k.id}`, { logoUrl: url }).then(() => invalidate(['admin', 'api-keys'])), url ? 'Logo updated' : 'Logo removed')}
                 />
@@ -136,8 +138,8 @@ export function ApiKeysPage() {
               <div className="hidden truncate text-muted md:block">
                 {k.fromName ? `${k.fromName} <${k.fromAddress}>` : k.fromAddress}
               </div>
-              <div className="hidden font-mono text-xs text-faint md:block">{k.tokenPrefix}…</div>
-              <div className="hidden text-xs text-faint md:block">{k.lastUsedAt ? timeAgo(k.lastUsedAt) : 'Never'}</div>
+              <div className="hidden truncate font-mono text-xs text-muted md:block">{k.tokenPrefix}…</div>
+              <div className="hidden truncate text-xs text-muted md:block">{k.lastUsedAt ? timeAgo(k.lastUsedAt) : 'Never'}</div>
               <div className="flex items-center justify-end gap-1">
                 <IconButton
                   label="Regenerate key"
@@ -234,25 +236,16 @@ export function ApiKeysPage() {
 }
 
 function LogoUploadPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="flex items-center gap-2.5">
-      {value && <img src={value} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover" />}
-      <Input value={value.startsWith('data:') ? 'Cropped logo ready' : value} onChange={(e) => onChange(e.target.value)} placeholder="https://... or upload logo" />
-      <Button type="button" size="sm" icon={<ImageUp className="h-3.5 w-3.5" />} onClick={() => setOpen(true)}>
-        Upload
-      </Button>
-      <ImageCropperModal
-        open={open}
-        title="Crop sender logo"
-        shape="rounded"
-        initialUrl={value}
-        onClose={() => setOpen(false)}
-        onSave={(dataUrl) => {
-          onChange(dataUrl);
-          setOpen(false);
-        }}
+    <div className="flex items-center gap-3">
+      <HoverLogoPicker
+        value={value}
+        title="Upload Logo"
+        sizeClass="h-10 w-10"
+        fallback={<KeyRound className="h-4 w-4 text-muted" />}
+        onSave={onChange}
       />
+      <span className="text-xs text-muted">Click the logo to upload, crop, or paste an image link.</span>
     </div>
   );
 }

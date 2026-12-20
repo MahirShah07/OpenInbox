@@ -51,15 +51,20 @@ function WithUnit({ unit, children }: { unit: string; children: ReactNode }) {
 function GeneralSettings() {
   const q = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => get<InstanceSettings>('/admin/settings') });
   const [s, setS] = useState<InstanceSettings | null>(null);
+  const [customLimit, setCustomLimit] = useState(false);
   const [theme, setTheme] = useTheme();
   const [primaryColor, setPrimaryColor] = usePrimaryColor();
   const { run, busy } = useAction();
   const invalidate = useInvalidate();
   useEffect(() => {
-    if (q.data) setS(q.data);
+    if (q.data) {
+      setS(q.data);
+      setCustomLimit(![5, 10, 15, 20, 25].includes(q.data.maxInboundMb));
+    }
   }, [q.data]);
   if (!s) return <PageSpinner />;
   const set = <K extends keyof InstanceSettings>(k: K, v: InstanceSettings[K]) => setS({ ...s, [k]: v });
+  const isPreset = !customLimit && [5, 10, 15, 20, 25].includes(s.maxInboundMb);
   return (
     <Card>
       <CardHeader icon={<Settings />} title="General" />
@@ -71,11 +76,36 @@ function GeneralSettings() {
           <Input value={s.appUrl ?? ''} onChange={(e) => set('appUrl', e.target.value)} placeholder="https://mail.example.com" />
         </Field>
         <Field label="Largest message accepted" hint="Email Routing allows up to 25 MB. Bigger mail is rejected and the sender is told.">
-          <CustomSelect
-            value={String(s.maxInboundMb)}
-            onChange={(v) => set('maxInboundMb', Number(v))}
-            options={[5, 10, 15, 20, 25].map((n) => ({ value: String(n), label: `${n} MB` }))}
-          />
+          <div className="space-y-2">
+            <CustomSelect
+              value={isPreset ? String(s.maxInboundMb) : 'other'}
+              onChange={(v) => {
+                if (v === 'other') {
+                  setCustomLimit(true);
+                } else {
+                  setCustomLimit(false);
+                  set('maxInboundMb', Number(v));
+                }
+              }}
+              options={[
+                ...[5, 10, 15, 20, 25].map((n) => ({ value: String(n), label: `${n} MB` })),
+                { value: 'other', label: 'Other (custom)' },
+              ]}
+            />
+            {!isPreset && (
+              <WithUnit unit="MB">
+                <Input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={s.maxInboundMb}
+                  onChange={(e) => set('maxInboundMb', Math.max(1, Number(e.target.value) || 1))}
+                  className="pr-10"
+                  placeholder="Custom limit in MB"
+                />
+              </WithUnit>
+            )}
+          </div>
         </Field>
         <Field label="Failed SPF / DKIM / DMARC" hint="What to do with mail that fails sender authentication.">
           <CustomSelect

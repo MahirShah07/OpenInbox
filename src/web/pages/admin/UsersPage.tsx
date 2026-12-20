@@ -269,7 +269,14 @@ function UserDetail({ user, users }: { user: UserSummary; users: UserSummary[] }
         Users
       </Link>
       <div className="flex flex-wrap items-center gap-4">
-        <Avatar name={user.name} address={user.email} logo={user.avatarUrl} size={52} />
+        <HoverLogoPicker
+          value={user.avatarUrl}
+          title="Upload Logo"
+          shape="circle"
+          sizeClass="h-[52px] w-[52px]"
+          fallback={<Avatar name={user.name} address={user.email} size={52} />}
+          onSave={(url) => void run('avatar', () => patch(`/admin/users/${user.id}`, { avatarUrl: url }).then(refresh), url ? 'Photo updated' : 'Photo removed')}
+        />
         <div className="min-w-0 flex-1">
           <h1 className="flex flex-wrap items-center gap-2 text-[22px] leading-tight font-semibold tracking-[-0.02em]">
             <span className="truncate">{label}</span>
