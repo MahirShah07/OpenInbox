@@ -142,6 +142,9 @@ export function InboxesPage() {
                     <div className="flex items-center gap-1.5 truncate font-semibold">
                       {m.address}
                       {m.isCatchAll && <span className="rounded-[5px] bg-surface-3 px-1.5 py-px text-[11px] font-medium text-muted">Catch-all</span>}
+                      {(m as MailboxAdmin & { archivedAt?: number | null }).archivedAt && (
+                        <span className="rounded-[5px] bg-warning-soft px-1.5 py-px text-[11px] font-medium text-warning">Archived · unusable</span>
+                      )}
                     </div>
                     <div className="truncate text-[12.5px] text-muted">{m.displayName || 'No display name'}</div>
                   </div>

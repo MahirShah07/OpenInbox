@@ -17,6 +17,7 @@ export interface MailboxRow {
   auto_reply: string | null;
   forward_to: string;
   state: number;
+  archived_at?: number | null;
   created_at: number;
 }
 
@@ -126,6 +127,7 @@ export async function listMailboxesAdmin(db: D1Database): Promise<MailboxSummary
       threads: c?.threads ?? 0,
       unread: c?.unread ?? 0,
       isCatchAll: catchAllIds.has(b.id),
+      archivedAt: b.archived_at ?? null,
       createdAt: b.created_at,
     };
   });

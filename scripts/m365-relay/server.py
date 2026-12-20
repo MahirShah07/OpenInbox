@@ -561,7 +561,21 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
                 rows = exo_invoke("Get-Mailbox", {"Identity": addr})
                 if rows and str(rows[0].get("RecipientTypeDetails", "")).lower() == "sharedmailbox":
                     exo_invoke("Remove-Mailbox", {"Identity": addr, "Confirm": False})
-                    removed.append("shared-mailbox")
+                    removed.append("exo-shared-mailbox")
+            except Exception:
+                pass
+            try:
+                token = get_graph_token()
+                filt = urllib.parse.quote(f"mail eq '{addr}' or userPrincipalName eq '{addr}'")
+                lreq = urllib.request.Request(f"https://graph.microsoft.com/v1.0/users?$filter={filt}&$select=id,userPrincipalName", method="GET")
+                lreq.add_header("Authorization", f"Bearer {token}")
+                with urllib.request.urlopen(lreq, timeout=15) as lresp:
+                    found = json.loads(lresp.read().decode("utf-8")).get("value") or []
+                for u in found:
+                    dreq = urllib.request.Request(f"https://graph.microsoft.com/v1.0/users/{urllib.parse.quote(u['id'])}", method="DELETE")
+                    dreq.add_header("Authorization", f"Bearer {token}")
+                    urllib.request.urlopen(dreq, timeout=15).read()
+                    removed.append("graph-user")
             except Exception:
                 pass
             try:
