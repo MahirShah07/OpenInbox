@@ -7,8 +7,7 @@ import { badRequest, unauthorized } from '../lib/errors';
 import { domainOf, normalizeAddress } from '../mail/address';
 import { buildMime } from '../mail/mime';
 import { newMessageId } from '../mail/threading';
-import { providerCandidates } from '../services/providers';
-import { adapterFor } from '../providers';
+import { adapterFor, type ProviderRow } from '../providers';
 
 export const v1 = new Hono<AppBindings>();
 
@@ -89,9 +88,9 @@ v1.post('/send', async (c) => {
     attachments: [],
   });
 
-  const candidates = await providerCandidates(c.env.DB, domainOf(fromAddr));
-  if (!candidates.length) throw badRequest('No sending provider is configured.');
-  const adapter = await adapterFor(c.env, candidates[0]);
+  const pRow = await first<ProviderRow>(c.env.DB, "SELECT * FROM providers WHERE status != 'disabled' ORDER BY is_default DESC, priority ASC LIMIT 1");
+  if (!pRow) throw badRequest('No sending provider is configured.');
+  const adapter = await adapterFor(c.env, pRow);
   await adapter.send({
     from,
     to: toList,
