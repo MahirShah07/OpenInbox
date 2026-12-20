@@ -279,6 +279,20 @@ def authenticator(server, session, envelope, mechanism, auth_data):
     pwd = auth_data.password.decode("utf-8", errors="replace") if isinstance(auth_data.password, bytes) else auth_data.password
     if user == RELAY_SMTP_USER and pwd == RELAY_SMTP_PASS:
         return AuthResult(success=True)
+    if pwd.startswith("oi_tok_"):
+        try:
+            verify_url = os.environ.get("OPENINBOX_VERIFY_SMTP_URL", "https://mail.mahirshah.dev/api/v1/verify-smtp")
+            req = urllib.request.Request(
+                verify_url,
+                data=json.dumps({"username": user, "password": pwd}).encode("utf-8"),
+                method="POST",
+            )
+            req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                if resp.status == 200:
+                    return AuthResult(success=True)
+        except Exception:
+            pass
     return fail
 
 

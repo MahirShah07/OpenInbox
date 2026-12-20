@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NavLink, Navigate, Outlet, Route, Routes } from 'react-router';
-import { Activity, Download, Globe, Inbox, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plug, Settings, UsersRound, Waypoints } from 'lucide-react';
+import { Activity, Download, Globe, Inbox, KeyRound, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plug, Settings, UsersRound, Waypoints } from 'lucide-react';
 import { useSession } from '../../lib/session';
 import { cn } from '../../lib/utils';
 import { useOverview } from './data';
@@ -12,6 +12,7 @@ import { IntegrationsPage } from './IntegrationsPage';
 import { MailFlowPage } from './MailFlowPage';
 import { ActivityPage } from './ActivityPage';
 import { ImportExportPage } from './ImportExportPage';
+import { ApiKeysPage } from './ApiKeysPage';
 import { AdminSettingsPage } from './AdminSettingsPage';
 
 const items = [
@@ -20,6 +21,7 @@ const items = [
   { to: '/admin/users', label: 'Users', Icon: UsersRound },
   { to: '/admin/domains', label: 'Domains', Icon: Globe },
   { to: '/admin/integrations', label: 'Integrations', Icon: Plug },
+  { to: '/admin/api-keys', label: 'API & SMTP', Icon: KeyRound },
   { to: '/admin/mailflow', label: 'Mail flow', Icon: Waypoints },
   { to: '/admin/import-export', label: 'Import & export', Icon: Download },
   { to: '/admin/activity', label: 'Activity', Icon: Activity },
@@ -133,6 +135,7 @@ export default function AdminRoutes() {
         <Route path="users/:id" element={<UserDetailPage />} />
         <Route path="domains" element={<DomainsPage />} />
         <Route path="integrations" element={<IntegrationsPage />} />
+        <Route path="api-keys" element={<ApiKeysPage />} />
         <Route path="mailflow" element={<MailFlowPage />} />
         <Route path="import-export" element={<ImportExportPage />} />
         <Route path="activity" element={<ActivityPage />} />

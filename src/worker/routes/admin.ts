@@ -1061,3 +1061,118 @@ admin.delete('/forwarding/:address', async (c) => {
   await run(c.env.DB, 'DELETE FROM forward_destinations WHERE address = ?', address);
   return c.json({ ok: true });
 });
+
+// API Keys & SMTP Tokens (for sending via HTTP API or OpenInbox SMTP server) ----------------------
+
+admin.get('/api-keys', async (c) => {
+  const rows = await all<{
+    id: number;
+    name: string;
+    from_address: string;
+    from_name: string;
+    token_prefix: string;
+    created_at: number;
+    last_used_at: number | null;
+  }>(c.env.DB, 'SELECT id, name, from_address, from_name, token_prefix, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC');
+  return c.json(
+    rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      fromAddress: r.from_address,
+      fromName: r.from_name,
+      tokenPrefix: r.token_prefix,
+      createdAt: r.created_at,
+      lastUsedAt: r.last_used_at,
+    })),
+  );
+});
+
+admin.post('/api-keys', async (c) => {
+  const body = await c.req.json<{
+    name?: string;
+    mode?: 'existing' | 'new';
+    address?: string;
+    localPart?: string;
+    domainId?: number;
+    fromName?: string;
+  }>();
+  const name = (body.name ?? '').trim() || 'API / SMTP Key';
+  let fromAddress = '';
+  let fromName = (body.fromName ?? '').trim();
+
+  if (body.mode === 'new') {
+    const domId = Number(body.domainId);
+    const local = (body.localPart ?? '').trim().toLowerCase();
+    if (!domId || !local) throw badRequest('Enter a local part and choose a domain.');
+    const dom = await getDomain(c.env.DB, domId);
+    fromAddress = `${local}@${dom.name}`;
+    if (!fromName) fromName = local;
+    // Pre-provision M365 Shared Mailbox for the new send-only email.
+    c.executionCtx.waitUntil(
+      (async () => {
+        try {
+          const m365Row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' AND status != 'disabled' LIMIT 1");
+          if (!m365Row) return;
+          const { decryptJson } = await import('../lib/crypto');
+          const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string; defaultSender?: string }>(c.env, m365Row.config);
+          const apiUrl = (m365Cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
+          await fetch(`${apiUrl}/api/mailbox/ensure-alias`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${m365Cfg.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}`,
+            },
+            body: JSON.stringify({ address: fromAddress, displayName: fromName, mailbox: m365Cfg.defaultSender || '' }),
+          });
+        } catch {
+          // Best-effort pre-provisioning
+        }
+      })(),
+    );
+  } else {
+    fromAddress = (body.address ?? '').trim().toLowerCase();
+    if (!fromAddress || !fromAddress.includes('@')) throw badRequest('Select an existing email address.');
+    if (!fromName) {
+      const mb = await first<{ display_name: string }>(c.env.DB, 'SELECT display_name FROM mailboxes WHERE address = ?', fromAddress);
+      if (mb?.display_name) fromName = mb.display_name;
+    }
+  }
+
+  const { randomToken, sha256Hex } = await import('../lib/crypto');
+  const rawToken = `oi_tok_${randomToken(24)}`;
+  const tokenHash = await sha256Hex(rawToken);
+  const tokenPrefix = rawToken.slice(0, 14);
+  const id = newId();
+  const now = Date.now();
+
+  await run(
+    c.env.DB,
+    'INSERT INTO api_tokens (id, name, from_address, from_name, token_prefix, token_hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    id,
+    name,
+    fromAddress,
+    fromName,
+    tokenPrefix,
+    tokenHash,
+    currentUser(c).id,
+    now,
+  );
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'api_key.created', target: `${name} (${fromAddress})`, ip: clientIp(c) });
+
+  return c.json({
+    id,
+    name,
+    fromAddress,
+    fromName,
+    token: rawToken,
+    tokenPrefix,
+    createdAt: now,
+  });
+});
+
+admin.delete('/api-keys/:id', async (c) => {
+  const id = intParam(c, 'id');
+  await run(c.env.DB, 'DELETE FROM api_tokens WHERE id = ?', id);
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'api_key.revoked', target: String(id), ip: clientIp(c) });
+  return c.json({ ok: true });
+});
