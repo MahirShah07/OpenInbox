@@ -449,13 +449,17 @@ function InboxDetail({ mailbox, domains }: { mailbox: MailboxAdmin; domains: Dom
 
           <div className="flex flex-wrap items-center gap-4 rounded-xl border border-[color-mix(in_oklch,var(--danger)_30%,var(--border))] bg-surface px-5 py-4">
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-danger">Delete this inbox and all its mail</div>
+              <div className="text-sm font-semibold text-danger">
+                {(mailbox as MailboxAdmin & { archivedAt?: number | null }).archivedAt ? 'Permanently delete archived inbox' : 'Archive & delete this inbox'}
+              </div>
               <div className="text-[12.5px] text-muted text-pretty">
-                {num(mailbox.threads)} conversations, attachments and {mailbox.aliases.length} {mailbox.aliases.length === 1 ? 'alias' : 'aliases'} are removed permanently. Export it first from Settings → Import &amp; export if you need a copy.
+                {(mailbox as MailboxAdmin & { archivedAt?: number | null }).archivedAt
+                  ? `This inbox is already archived and unusable. Deleting again will permanently purge ${num(mailbox.threads)} conversations and attachments.`
+                  : `First delete moves ${num(mailbox.threads)} conversations to Archive (kept read-only for its owner), removes it from Microsoft 365 Shared Mailboxes, and cleans up routing/MX records.`}
               </div>
             </div>
             <Button variant="danger" onClick={() => setConfirmDelete(true)}>
-              Delete inbox
+              {(mailbox as MailboxAdmin & { archivedAt?: number | null }).archivedAt ? 'Permanently delete' : 'Delete inbox'}
             </Button>
           </div>
         </div>
@@ -538,11 +542,13 @@ function InboxDetail({ mailbox, domains }: { mailbox: MailboxAdmin; domains: Dom
                 run(
                   'delete',
                   () =>
-                    del(`/admin/mailboxes/${mailbox.id}?confirm=${encodeURIComponent(confirmText.trim())}`).then(() => {
+                    del<{ ok: boolean; archivedOnly?: boolean }>(`/admin/mailboxes/${mailbox.id}?confirm=${encodeURIComponent(confirmText.trim().toLowerCase())}`).then((r) => {
+                      setConfirmDelete(false);
+                      setConfirmText('');
                       refresh();
-                      navigate('/admin/inboxes');
+                      if (!r.archivedOnly) navigate('/admin/inboxes');
                     }),
-                  'Inbox deleted',
+                  (mailbox as MailboxAdmin & { archivedAt?: number | null }).archivedAt ? 'Inbox permanently deleted' : 'Inbox archived and removed from M365',
                 )
               }
             >

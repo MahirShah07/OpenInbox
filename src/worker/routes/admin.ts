@@ -210,28 +210,54 @@ admin.patch('/mailboxes/:id', async (c) => {
 admin.delete('/mailboxes/:id', async (c) => {
   const id = intParam(c, 'id');
   const m = await getMailbox(c.env.DB, id);
-  if (c.req.query('confirm') !== m.address) throw badRequest(`Type the address (${m.address}) to confirm deleting the mailbox and all its mail.`);
+  if ((c.req.query('confirm') ?? '').trim().toLowerCase() !== m.address.toLowerCase()) {
+    throw badRequest(`Type the address (${m.address}) to confirm deleting the mailbox.`);
+  }
   const raws = await deleteMailbox(c.env.DB, id);
   await syncCfAddressRule(c, m.address, 'remove');
-  // Remove from Microsoft 365 Shared Mailboxes / aliases if M365 is connected.
-  try {
-    const m365Row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' AND status != 'disabled' LIMIT 1");
-    if (m365Row) {
-      const { decryptJson } = await import('../lib/crypto');
-      const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string }>(c.env, m365Row.config);
-      const apiUrl = (m365Cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
-      await fetch(`${apiUrl}/api/mailbox/remove-shared`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${m365Cfg.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}`,
-        },
-        body: JSON.stringify({ address: m.address }),
-      });
-    }
-  } catch {
-    // Best-effort M365 cleanup
-  }
+
+  // Remove Cloudflare Email Routing MX records if no active inboxes remain on this domain.
+  c.executionCtx.waitUntil(
+    (async () => {
+      try {
+        const remaining = await first<{ n: number }>(c.env.DB, 'SELECT COUNT(*) AS n FROM mailboxes WHERE domain_id = ? AND archived_at IS NULL', m.domain_id);
+        if (!remaining || remaining.n === 0) {
+          const settings = await loadSettings(c.env.DB);
+          const cf = await cfFromEnv(c.env, settings);
+          const dom = await first<{ zone_id: string }>(c.env.DB, 'SELECT zone_id FROM domains WHERE id = ?', m.domain_id);
+          if (cf && dom?.zone_id) {
+            const mxRecs = await cf.get<{ id: string; type: string; content: string }[]>(`/zones/${dom.zone_id}/dns_records?type=MX&per_page=100`);
+            for (const rec of mxRecs ?? []) {
+              if (/mx\.cloudflare\.net/i.test(rec.content)) {
+                await cf.delete(`/zones/${dom.zone_id}/dns_records/${rec.id}`).catch(() => undefined);
+              }
+            }
+          }
+        }
+      } catch {
+        // Best-effort MX cleanup
+      }
+      try {
+        const m365Row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' AND status != 'disabled' LIMIT 1");
+        if (m365Row) {
+          const { decryptJson } = await import('../lib/crypto');
+          const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string }>(c.env, m365Row.config);
+          const apiUrl = (m365Cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
+          await fetch(`${apiUrl}/api/mailbox/remove-shared`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${m365Cfg.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}`,
+            },
+            body: JSON.stringify({ address: m.address }),
+          });
+        }
+      } catch {
+        // Best-effort M365 cleanup
+      }
+    })(),
+  );
+
   if (!raws.archivedOnly) {
     await deleteBlobs(c.env, await settingsOf(c), [...raws.d1.map((k) => ({ raw_key: k, raw_store: 'd1' as const })), ...raws.r2.map((k) => ({ raw_key: k, raw_store: 'r2' as const }))]);
   }

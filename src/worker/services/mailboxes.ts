@@ -222,6 +222,10 @@ export async function deleteMailbox(db: D1Database, id: number): Promise<{ d1: s
     return { d1: [], r2: [], archivedOnly: true };
   }
   const raws = await all<{ raw_key: string; raw_store: string }>(db, 'SELECT raw_key, raw_store FROM messages WHERE mailbox_id = ? AND raw_key IS NOT NULL', id);
+  await run(db, 'DELETE FROM addresses WHERE mailbox_id = ?', id);
+  await run(db, 'DELETE FROM mailbox_members WHERE mailbox_id = ?', id);
+  await run(db, 'DELETE FROM filters WHERE mailbox_id = ?', id);
+  await run(db, 'DELETE FROM labels WHERE mailbox_id = ?', id);
   await run(db, 'DELETE FROM messages WHERE mailbox_id = ?', id);
   await run(db, 'DELETE FROM threads WHERE mailbox_id = ?', id);
   await run(db, 'DELETE FROM mailboxes WHERE id = ?', id);
