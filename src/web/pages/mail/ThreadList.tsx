@@ -135,21 +135,21 @@ export function ThreadList({
   const emptyCount = q.hasNextPage ? total : list.length.toLocaleString();
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="relative shrink-0 px-3 pt-2.5 pb-2 max-md:pt-2">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <div className="relative min-w-0 shrink-0 px-3 pt-2.5 pb-2 max-md:pt-2">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             runSearch(search);
           }}
-          className="flex items-center gap-2"
+          className="flex w-full min-w-0 items-center gap-2"
         >
           <button type="button" onClick={onMenu} className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] text-muted md:hidden" aria-label="Menu">
             <MenuIcon className="h-5 w-5" />
           </button>
           <div
             className={cn(
-              'flex h-10 flex-1 items-center gap-2 rounded-[10px] border bg-surface pr-1.5 pl-2.5 transition-shadow md:h-[34px] md:rounded-lg',
+              'flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[10px] border bg-surface pr-1.5 pl-2.5 transition-shadow md:h-[34px] md:rounded-lg',
               searchOpen ? 'border-primary ring-3 ring-[var(--ring)]' : 'border-border',
             )}
           >
@@ -162,7 +162,7 @@ export function ThreadList({
               onBlur={() => setSearchOpen(false)}
               placeholder="Search mail"
               aria-label="Search mail"
-              className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint md:text-[13px]"
+              className="h-full w-0 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint md:text-[13px]"
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
                   setSearch('');

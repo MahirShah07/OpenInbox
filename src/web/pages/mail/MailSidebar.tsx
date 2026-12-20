@@ -270,7 +270,7 @@ export function MailCollapsedRail({
         <SquarePen className="h-4 w-4" />
       </button>
       <div className="my-0.5 h-px w-6 bg-border" />
-      <nav className="scroll-thin flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-0.5">
+      <nav className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {FOLDERS.map((f) => {
           const active = view === f.view;
           return (
