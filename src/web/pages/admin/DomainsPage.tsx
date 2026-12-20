@@ -170,6 +170,13 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
   const [forwardOpen, setForwardOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
+  const [confirmForce, setConfirmForce] = useState(false);
+  const dnsInfo = useQuery({
+    queryKey: ['admin', 'domain-dns', d.id],
+    queryFn: () => get<{ mxState: string; wholeDomainForwarded: boolean; records: { type: string; name: string; content: string; priority?: number; meaning: string }[] }>(`/admin/domains/${d.id}/dns-records`),
+    staleTime: 60_000,
+  });
+  const wholeDomainForwarded = dnsInfo.data ? dnsInfo.data.wholeDomainForwarded : d.status === 'active';
   const health = d.health;
   const shownSteps = steps ?? d.setup.steps;
 
@@ -297,29 +304,53 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
             ]}
           />
         </Field>
-        <Field label="Cloudflare DNS & single-email forwarding" hint="Set up forwarding for one email ID without modifying existing Microsoft 365 MX records.">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => setForwardOpen(true)}>
-              Forward one email
-            </Button>
-            <a
-              href={`https://dash.cloudflare.com/?to=/:account/${d.name}/dns/records`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-muted hover:text-fg"
-            >
-              Cloudflare DNS <ExternalLink className="h-3 w-3" />
-            </a>
-            <a
-              href={`https://dash.cloudflare.com/?to=/:account/${d.name}/email/routing/overview`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-muted hover:text-fg"
-            >
-              Email Routing <ExternalLink className="h-3 w-3" />
-            </a>
-          </div>
-        </Field>
+        {!wholeDomainForwarded && (
+          <>
+            {dnsInfo.data?.records?.length ? (
+              <Field label="Current Microsoft / mail DNS records" hint="What each active record on this domain does." className="sm:col-span-2">
+                <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface text-xs">
+                  {dnsInfo.data.records.map((r, idx) => (
+                    <div key={`${r.type}-${r.name}-${idx}`} className="flex flex-col gap-0.5 px-3 py-2">
+                      <div className="flex items-center gap-2 font-mono text-[12px]">
+                        <span className="rounded bg-surface-2 px-1.5 py-0.5 font-sans font-semibold text-fg">{r.type}</span>
+                        <span className="truncate font-medium text-fg">{r.content}</span>
+                      </div>
+                      <span className="text-muted">{r.meaning}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="primary" loading={busy === 'force'} onClick={() => setConfirmForce(true)}>
+                    Force forward whole domain to OpenInbox
+                  </Button>
+                </div>
+              </Field>
+            ) : null}
+            <Field label="Cloudflare DNS & single-email forwarding" hint="Set up forwarding for one email ID without modifying existing Microsoft 365 MX records.">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={() => setForwardOpen(true)}>
+                  Forward one email
+                </Button>
+                <a
+                  href={`https://dash.cloudflare.com/?to=/:account/${d.name}/dns/records`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-muted hover:text-fg"
+                >
+                  Cloudflare DNS <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href={`https://dash.cloudflare.com/?to=/:account/${d.name}/email/routing/overview`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-muted hover:text-fg"
+                >
+                  Email Routing <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </Field>
+          </>
+        )}
         <Field label="Addresses that bypass OpenInbox" hint="Mail to these keeps going to its existing Email Routing rule.">
           {health?.conflicts?.length ? (
             <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-border px-2 py-[5px]">
@@ -352,6 +383,29 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
           }}
         />
       )}
+      <ConfirmDialog
+        open={confirmForce}
+        danger
+        icon={<Globe />}
+        onClose={() => setConfirmForce(false)}
+        title={`Force forward all mail for ${d.name} to OpenInbox?`}
+        confirmLabel="Force forward whole domain"
+        loading={busy === 'force'}
+        onConfirm={() =>
+          run(
+            'force',
+            () =>
+              post(`/admin/domains/${d.id}/force-forward`).then(() => {
+                setConfirmForce(false);
+                dnsInfo.refetch();
+                onChanged();
+              }),
+            'Whole domain forwarded to OpenInbox',
+          )
+        }
+      >
+        This replaces existing Microsoft 365 MX records on <b>{d.name}</b> with Cloudflare Email Routing MX records so every address on {d.name} delivers directly into OpenInbox.
+      </ConfirmDialog>
       <ConfirmDialog
         open={removing}
         danger
@@ -701,7 +755,8 @@ function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (
     setBusy(true);
     setError(null);
     try {
-      const { id } = await post<{ id: number }>('/admin/domains', { zoneId, replaceMx });
+      const effectiveReplace = mx?.mxState === 'other' ? replaceMx : true;
+      const { id } = await post<{ id: number }>('/admin/domains', { zoneId, replaceMx: effectiveReplace });
       setDomainId(id);
       await setup(id);
     } catch (e) {
@@ -797,20 +852,16 @@ function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (
           {mx?.mxState === 'other' && (
             <div className="mt-2 flex flex-col gap-3 rounded-[10px] border border-border bg-surface-2 p-3.5">
               <div className="text-[13px]">
-                <b className="font-semibold">Existing mail records kept intact.</b>{' '}
+                <b className="font-semibold">Microsoft / external mail records detected.</b>{' '}
                 <span className="text-muted">
-                  Current MX records remain unchanged. Open{' '}
-                  <a href="https://dash.cloudflare.com" target="_blank" rel="noreferrer" className="font-medium text-primary-text underline">
-                    Cloudflare DNS
-                  </a>{' '}
-                  to review or configure DNS automatically (only supported when Cloudflare is your DNS provider).
+                  These MX records currently route all mail for this domain to Microsoft 365 instead of OpenInbox.
                 </span>
               </div>
               <div className="overflow-hidden rounded-lg border border-border bg-surface font-mono text-[12.5px]">
                 <div className="grid grid-cols-[60px_70px_1fr] bg-surface-2 px-3 py-2 font-sans text-xs font-medium text-faint">
                   <span>Type</span>
                   <span>Priority</span>
-                  <span>Value</span>
+                  <span>Value (Routes incoming mail)</span>
                 </div>
                 {mx.mx.map((r) => (
                   <div key={r.host} className="grid grid-cols-[60px_70px_1fr] border-t border-border px-3 py-2">
@@ -820,6 +871,12 @@ function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (
                   </div>
                 ))}
               </div>
+              <Checkbox
+                checked={replaceMx}
+                onChange={setReplaceMx}
+                label="Force forward whole domain to OpenInbox (replaces M365 MX with Cloudflare Email Routing MX)"
+                hint="Uncheck to keep existing Microsoft 365 mailboxes untouched and forward only selected emails."
+              />
             </div>
           )}
           {!!mx?.conflicts.length && <Alert tone="neutral">{mx.conflicts.map((c) => c.address).join(', ')} have their own routing rules and will bypass OpenInbox until disabled.</Alert>}

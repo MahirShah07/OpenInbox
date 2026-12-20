@@ -1,7 +1,7 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, AtSign, ChevronRight, ImageUp, Inbox, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
+import { ArrowLeft, AtSign, ChevronRight, ExternalLink, ImageUp, Inbox, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
 import { del, get, patch, post, put, errorText } from '../../lib/api';
 import { num } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
@@ -210,14 +210,50 @@ function CreateInboxDialog({ domains, onClose, onCreated }: { domains: DomainInf
   const [logoUrl, setLogoUrl] = useState('');
   const [kind, setKind] = useState<'personal' | 'shared'>('shared');
   const [members, setMembers] = useState<{ userId: number; canSend: boolean }[]>([]);
+  const [autoForward, setAutoForward] = useState(true);
+  const [m365Check, setM365Check] = useState<{ checking: boolean; exists: boolean; displayName?: string; recipientType?: string }>({ checking: false, exists: false });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const selectedDomain = domains.find((d) => d.id === domainId);
+  const fullEmail = localPart.trim() && selectedDomain ? `${localPart.trim().toLowerCase()}@${selectedDomain.name}` : '';
+  const isDomainPendingMx = selectedDomain && selectedDomain.status !== 'active';
+
+  useEffect(() => {
+    if (!fullEmail) {
+      setM365Check({ checking: false, exists: false });
+      return;
+    }
+    let cancelled = false;
+    setM365Check((s) => ({ ...s, checking: true }));
+    const t = setTimeout(async () => {
+      try {
+        const r = await get<{ exists: boolean; displayName?: string; recipientType?: string }>(`/admin/m365/check-address?address=${encodeURIComponent(fullEmail)}`);
+        if (!cancelled) setM365Check({ checking: false, exists: !!r.exists, displayName: r.displayName, recipientType: r.recipientType });
+      } catch {
+        if (!cancelled) setM365Check({ checking: false, exists: false });
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [fullEmail]);
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (m365Check.exists) return;
     setBusy(true);
     setError('');
     try {
       await post('/admin/mailboxes', { localPart, domainId, displayName, logoUrl, kind, members });
+      if (isDomainPendingMx && autoForward && fullEmail) {
+        try {
+          await post(`/admin/domains/${domainId}/setup-single-forward`, { email: fullEmail });
+        } catch {
+          // Best-effort auto-forward; inbox itself was created.
+        }
+      }
       onCreated();
     } catch (err) {
       setError(errorText(err));
@@ -229,11 +265,11 @@ function CreateInboxDialog({ domains, onClose, onCreated }: { domains: DomainInf
       open
       onClose={onClose}
       title="New inbox"
-      description="An address that receives mail, with its own folders and labels. For a person, add a user instead: that creates their inbox."
+      description="An address that receives mail, with its own folders and labels."
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="create-inbox" loading={busy} disabled={!localPart}>
+          <Button variant="primary" type="submit" form="create-inbox" loading={busy} disabled={!localPart || m365Check.checking || m365Check.exists}>
             Create inbox
           </Button>
         </>
@@ -244,6 +280,31 @@ function CreateInboxDialog({ domains, onClose, onCreated }: { domains: DomainInf
         <Field label="Address" id="addr">
           <AddressInput id="addr" local={localPart} onLocal={setLocalPart} domainId={domainId} onDomain={setDomainId} domains={domains} placeholder="support" autoFocus />
         </Field>
+        {m365Check.checking && fullEmail && (
+          <div className="text-xs text-muted">Checking if {fullEmail} exists in Microsoft 365…</div>
+        )}
+        {m365Check.exists && (
+          <Alert tone="danger">
+            <b>{fullEmail}</b> already exists in Microsoft 365 ({m365Check.displayName || m365Check.recipientType || 'Mailbox'}). Please delete it from Microsoft 365 first before creating it here.
+          </Alert>
+        )}
+        {isDomainPendingMx && selectedDomain && !m365Check.exists && (
+          <div className="space-y-2 rounded-lg border border-border bg-surface-2 p-3 text-xs">
+            <div className="font-medium text-fg">Cloudflare DNS & single-email forwarding</div>
+            <p className="text-muted">
+              <b>{selectedDomain.name}</b> currently routes mail via Microsoft 365 MX. Existing M365 mailboxes will stay untouched.
+            </p>
+            <Tick checked={autoForward} onChange={setAutoForward} label={`Automatically forward ${fullEmail || `this email`} into OpenInbox`} />
+            <div className="flex flex-wrap gap-2 pt-1">
+              <a href={`https://dash.cloudflare.com/?to=/:account/${selectedDomain.name}/dns/records`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary-text hover:underline">
+                Cloudflare DNS <ExternalLink className="h-3 w-3" />
+              </a>
+              <a href={`https://dash.cloudflare.com/?to=/:account/${selectedDomain.name}/email/routing/overview`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary-text hover:underline">
+                Email Routing <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          </div>
+        )}
         <Field label="Display name" id="dn" hint="The sender name on mail sent from this inbox.">
           <Input id="dn" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Acme Support" />
         </Field>

@@ -350,6 +350,39 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
             return self._send_json(200, {"ok": True, "service": "openinbox-m365-relay"})
         if self.path == "/api/secret-status":
             return self._send_json(200, secret_status())
+        if self.path.startswith("/api/mailbox/check"):
+            if not self._authorized():
+                return self._send_json(401, {"error": "Unauthorized"})
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            addr = (qs.get("address", [""])[0] or "").strip().lower()
+            if not addr:
+                return self._send_json(400, {"error": "address required"})
+            try:
+                rows = exo_invoke("Get-Recipient", {"Identity": addr})
+                if rows:
+                    r = rows[0]
+                    return self._send_json(200, {
+                        "ok": True,
+                        "exists": True,
+                        "address": addr,
+                        "displayName": r.get("DisplayName") or r.get("Name") or addr,
+                        "recipientType": r.get("RecipientTypeDetails") or r.get("RecipientType") or "Mailbox",
+                    })
+            except Exception:
+                pass
+            try:
+                token = get_graph_token()
+                filt = urllib.parse.quote(f"mail eq '{addr}' or userPrincipalName eq '{addr}'")
+                req = urllib.request.Request(f"https://graph.microsoft.com/v1.0/users?$filter={filt}&$select=id,displayName,mail,userPrincipalName", method="GET")
+                req.add_header("Authorization", f"Bearer {token}")
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    vals = json.loads(resp.read().decode("utf-8")).get("value") or []
+                if vals:
+                    u = vals[0]
+                    return self._send_json(200, {"ok": True, "exists": True, "address": addr, "displayName": u.get("displayName") or addr, "recipientType": "User"})
+            except Exception:
+                pass
+            return self._send_json(200, {"ok": True, "exists": False, "address": addr})
         if self.path.startswith("/api/storage/blobs/"):
             if not self._authorized():
                 return self._send_json(401, {"error": "Unauthorized"})

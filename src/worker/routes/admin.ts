@@ -309,6 +309,66 @@ admin.patch('/domains/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+admin.get('/m365/check-address', async (c) => {
+  const addr = (c.req.query('address') ?? '').trim().toLowerCase();
+  if (!addr || !addr.includes('@')) return c.json({ exists: false });
+  const m365Row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' AND status != 'disabled' LIMIT 1");
+  if (!m365Row) return c.json({ exists: false, m365Connected: false });
+  const { decryptJson } = await import('../lib/crypto');
+  const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string }>(c.env, m365Row.config);
+  const apiUrl = (m365Cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
+  try {
+    const res = await fetch(`${apiUrl}/api/mailbox/check?address=${encodeURIComponent(addr)}`, {
+      headers: { Authorization: `Bearer ${m365Cfg.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}` },
+    });
+    if (!res.ok) return c.json({ exists: false, m365Connected: true });
+    const data = (await res.json()) as { exists?: boolean; displayName?: string; recipientType?: string };
+    return c.json({ exists: !!data.exists, displayName: data.displayName ?? '', recipientType: data.recipientType ?? '', m365Connected: true });
+  } catch {
+    return c.json({ exists: false, m365Connected: true });
+  }
+});
+
+admin.get('/domains/:id/dns-records', async (c) => {
+  const id = intParam(c, 'id');
+  const d = await getDomain(c.env.DB, id);
+  const settings = await settingsOf(c);
+  const cf = await requireCf(c.env, settings);
+  const zone = await inspectZone(cf, d.cloudflare_zone_id, settings.cfWorkerName);
+  const allRecs = await cf.get<{ type: string; name: string; content: string; priority?: number }[]>(`/zones/${d.cloudflare_zone_id}/dns_records?per_page=100`);
+  const mailRecs = (allRecs ?? [])
+    .filter((r) => r.type === 'MX' || (r.type === 'TXT' && /spf|dmarc|dkim|ms=|v=verify/i.test(r.content)) || (r.type === 'CNAME' && /domainkey|autodiscover|mail|outlook/i.test(r.name + r.content)))
+    .map((r) => {
+      let meaning = 'Mail-related DNS record';
+      if (r.type === 'MX' && /outlook\.com/i.test(r.content)) meaning = 'Microsoft 365 MX — routes all incoming mail for this domain to Microsoft 365';
+      else if (r.type === 'MX' && /cloudflare\.net/i.test(r.content)) meaning = 'Cloudflare Email Routing MX — routes incoming mail directly to OpenInbox';
+      else if (r.type === 'MX') meaning = 'External MX — routes incoming mail to this third-party mail server';
+      else if (r.type === 'TXT' && /spf1/i.test(r.content)) meaning = 'SPF record — lists mail servers authorized to send on behalf of this domain';
+      else if (r.type === 'TXT' && /dmarc1/i.test(r.content)) meaning = 'DMARC policy — instructs receivers how to handle mail failing SPF/DKIM';
+      else if (r.type === 'CNAME' && /domainkey/i.test(r.name)) meaning = 'DKIM key — cryptographic signature verifying outbound emails';
+      else if (r.type === 'CNAME' && /autodiscover/i.test(r.name)) meaning = 'Microsoft 365 Autodiscover — helps Outlook clients locate mailbox settings';
+      return { ...r, meaning };
+    });
+  return c.json({
+    mxState: zone.mxState,
+    wholeDomainForwarded: zone.mxState === 'cloudflare',
+    records: mailRecs,
+  });
+});
+
+admin.post('/domains/:id/force-forward', async (c) => {
+  const id = intParam(c, 'id');
+  const settings = await settingsOf(c);
+  await resetDomainSteps(c.env.DB, id, true);
+  let r = await runDomainStep(c.env, settings, id);
+  for (let i = 0; i < 6 && !r.done && !r.steps.some((s) => s.status === 'error'); i++) {
+    r = await runDomainStep(c.env, settings, id);
+  }
+  const health = await checkDomainHealth(c.env, settings, id).catch(() => null);
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'domain.force_forward', target: String(id), ip: clientIp(c) });
+  return c.json({ status: r.domain.status, steps: r.steps, done: r.done, health });
+});
+
 admin.post('/domains/:id/setup-single-forward', async (c) => {
   const id = intParam(c, 'id');
   const d = await getDomain(c.env.DB, id);
