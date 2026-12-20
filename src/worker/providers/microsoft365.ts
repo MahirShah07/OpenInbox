@@ -148,17 +148,31 @@ export class Microsoft365Adapter implements ProviderAdapter {
     };
 
     const url = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/sendMail`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ message, saveToSentItems: true }),
-    });
+    const bodyJson = JSON.stringify({ message, saveToSentItems: true });
+    let res: Response | null = null;
+    let lastText = '';
+    for (let attempt = 0; attempt < 4; attempt++) {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: bodyJson,
+      });
+      if (res.ok) break;
+      lastText = await res.text().catch(() => '');
+      const transient =
+        res.status === 404 ||
+        res.status === 503 ||
+        /ErrorNonExistentMailbox|ErrorMailboxMoveInProgress/i.test(lastText);
+      if (!transient || attempt === 3) break;
+      await new Promise((r) => setTimeout(r, (attempt + 1) * 3500));
+    }
 
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
+    if (!res || !res.ok) {
+      const text = lastText;
+      const status = res?.status ?? 502;
       let detail = text;
       try {
         const j = JSON.parse(text) as { error?: { code?: string; message?: string }; message?: string };
@@ -166,7 +180,7 @@ export class Microsoft365Adapter implements ProviderAdapter {
       } catch {
         // keep raw text
       }
-      throw new ProviderError(`Microsoft Graph sendMail: ${detail.slice(0, 300) || `HTTP ${res.status}`}`, res.status === 429 || res.status >= 500, res.status);
+      throw new ProviderError(`Microsoft Graph sendMail: ${detail.slice(0, 300) || `HTTP ${status}`}`, status === 429 || status >= 500, status);
     }
     return { providerMessageId: m.messageId };
   }

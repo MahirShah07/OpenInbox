@@ -160,6 +160,28 @@ admin.post('/mailboxes', async (c) => {
   const id = await createMailbox(c.env.DB, input);
   const m = await getMailbox(c.env.DB, id);
   await syncCfAddressRule(c, m.address, 'ensure');
+  // Pre-provision M365 Shared Mailbox in the background so it is ready to send immediately.
+  c.executionCtx.waitUntil(
+    (async () => {
+      try {
+        const m365Row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' AND status != 'disabled' LIMIT 1");
+        if (!m365Row) return;
+        const { decryptJson } = await import('../lib/crypto');
+        const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string; defaultSender?: string }>(c.env, m365Row.config);
+        const apiUrl = (m365Cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
+        await fetch(`${apiUrl}/api/mailbox/ensure-alias`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${m365Cfg.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}`,
+          },
+          body: JSON.stringify({ address: m.address, displayName: m.display_name || m.address.split('@')[0], mailbox: m365Cfg.defaultSender || '' }),
+        });
+      } catch {
+        // Best-effort pre-provisioning
+      }
+    })(),
+  );
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'mailbox.created', target: String(id), details: { localPart: input.localPart }, ip: clientIp(c) });
   return c.json({ id });
 });
