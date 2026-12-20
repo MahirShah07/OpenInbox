@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, KeyRound, Plus, Server, Trash2 } from 'lucide-react';
-import { del, get, post, errorText } from '../../lib/api';
+import { ImageUp, KeyRound, Pencil, Plus, Server, Trash2 } from 'lucide-react';
+import { del, get, patch, post, errorText } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
-import { copyText } from '../../lib/utils';
 import type { DomainInfo, MailboxAdmin } from '../../lib/types';
+import { ImageCropperModal } from '../../components/ImageCropperModal';
 import { Button, IconButton } from '../../components/ui/button';
 import { AddressInput, CustomSelect, Field, Input, SegmentedControl } from '../../components/ui/form';
 import { Alert, Card, CardHeader, CopyButton, EmptyState, PageHeader, PageSpinner } from '../../components/ui/misc';
@@ -16,6 +16,7 @@ interface ApiKeyRow {
   name: string;
   fromAddress: string;
   fromName: string;
+  logoUrl?: string;
   tokenPrefix: string;
   createdAt: number;
   lastUsedAt: number | null;
@@ -33,6 +34,7 @@ export function ApiKeysPage() {
   const { run } = useAction();
 
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<ApiKeyRow | null>(null);
   const [created, setCreated] = useState<CreatedToken | null>(null);
 
   if (keys.isLoading) return <PageSpinner />;
@@ -65,7 +67,7 @@ export function ApiKeysPage() {
           </div>
           <div className="rounded-lg border border-border bg-surface-2 p-3.5 space-y-1.5">
             <div className="font-semibold text-fg">OpenInbox SMTP Server</div>
-            <div className="text-xs text-muted">Host: <code className="text-fg">192.168.1.16</code> · Port: <code className="text-fg">31078</code> (STARTTLS / Plain)</div>
+            <div className="text-xs text-muted">Host: <code className="text-fg">backend.{location.host}</code> · Port: <code className="text-fg">31078</code> (STARTTLS / Plain)</div>
             <div className="text-xs text-faint">Username: <code className="text-fg">&lt;your-sender-email&gt;</code></div>
             <div className="text-xs text-faint">Password: <code className="text-fg">&lt;your-generated-token&gt;</code></div>
           </div>
@@ -81,7 +83,7 @@ export function ApiKeysPage() {
               <CopyButton text={created.token} />
             </div>
             <div className="text-xs text-muted">
-              SMTP Username: <b>{created.fromAddress}</b> · SMTP Password / HTTP Bearer: <b>{created.tokenPrefix}…</b>
+              SMTP Host: <b>backend.{location.host}</b> · Port: <b>31078</b> · Username: <b>{created.fromAddress}</b>
             </div>
           </div>
         </Alert>
@@ -103,30 +105,47 @@ export function ApiKeysPage() {
         </Card>
       ) : (
         <Card className="overflow-hidden">
-          <div className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_130px_120px_44px] items-center gap-4 border-b border-border bg-surface-2 px-5 h-[38px] text-xs font-medium text-faint md:grid">
-            <span>Name</span>
+          <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.6fr)_130px_110px_76px] items-center gap-4 border-b border-border bg-surface-2 px-5 h-[38px] text-xs font-medium text-faint md:grid">
+            <span>Name &amp; Logo</span>
             <span>Sender email</span>
             <span>Token</span>
             <span>Last used</span>
             <span />
           </div>
           {list.map((k) => (
-            <div key={k.id} className="grid grid-cols-[minmax(0,1fr)_44px] items-center gap-4 border-b border-border px-5 py-3 text-[13px] last:border-b-0 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_130px_120px_44px]">
-              <div className="min-w-0">
-                <div className="truncate font-semibold text-fg">{k.name}</div>
-                <div className="truncate text-xs text-muted md:hidden">{k.fromAddress}</div>
+            <div key={k.id} className="grid grid-cols-[minmax(0,1fr)_76px] items-center gap-4 border-b border-border px-5 py-3 text-[13px] last:border-b-0 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.6fr)_130px_110px_76px]">
+              <div className="flex min-w-0 items-center gap-3">
+                {k.logoUrl ? (
+                  <img src={k.logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover" />
+                ) : (
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">
+                    <KeyRound className="h-4 w-4" />
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-fg">{k.name}</div>
+                  <div className="truncate text-xs text-muted md:hidden">{k.fromAddress}</div>
+                </div>
               </div>
               <div className="hidden truncate text-muted md:block">
                 {k.fromName ? `${k.fromName} <${k.fromAddress}>` : k.fromAddress}
               </div>
               <div className="hidden font-mono text-xs text-faint md:block">{k.tokenPrefix}…</div>
               <div className="hidden text-xs text-faint md:block">{k.lastUsedAt ? timeAgo(k.lastUsedAt) : 'Never'}</div>
-              <IconButton
-                label="Revoke key"
-                icon={<Trash2 />}
-                className="h-8 w-8 text-danger hover:bg-danger-soft [&>svg]:h-4 [&>svg]:w-4"
-                onClick={() => run('revoke', () => del(`/admin/api-keys/${k.id}`).then(() => invalidate(['admin', 'api-keys'])), 'Key revoked')}
-              />
+              <div className="flex items-center justify-end gap-1">
+                <IconButton
+                  label="Edit key"
+                  icon={<Pencil />}
+                  className="h-8 w-8 text-muted hover:text-fg [&>svg]:h-3.5 [&>svg]:w-3.5"
+                  onClick={() => setEditing(k)}
+                />
+                <IconButton
+                  label="Revoke key"
+                  icon={<Trash2 />}
+                  className="h-8 w-8 text-danger hover:bg-danger-soft [&>svg]:h-3.5 [&>svg]:w-3.5"
+                  onClick={() => run('revoke', () => del(`/admin/api-keys/${k.id}`).then(() => invalidate(['admin', 'api-keys'])), 'Key revoked')}
+                />
+              </div>
             </div>
           ))}
         </Card>
@@ -144,6 +163,41 @@ export function ApiKeysPage() {
           }}
         />
       )}
+
+      {editing && (
+        <EditApiKeyDialog
+          item={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            invalidate(['admin', 'api-keys']);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function LogoUploadPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex items-center gap-2.5">
+      {value && <img src={value} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover" />}
+      <Input value={value.startsWith('data:') ? 'Cropped logo ready' : value} onChange={(e) => onChange(e.target.value)} placeholder="https://... or upload logo" />
+      <Button type="button" size="sm" icon={<ImageUp className="h-3.5 w-3.5" />} onClick={() => setOpen(true)}>
+        Upload
+      </Button>
+      <ImageCropperModal
+        open={open}
+        title="Crop sender logo"
+        shape="rounded"
+        initialUrl={value}
+        onClose={() => setOpen(false)}
+        onSave={(dataUrl) => {
+          onChange(dataUrl);
+          setOpen(false);
+        }}
+      />
     </div>
   );
 }
@@ -165,6 +219,7 @@ function CreateApiKeyDialog({
   const [localPart, setLocalPart] = useState('');
   const [domainId, setDomainId] = useState(domains[0]?.id ?? 0);
   const [fromName, setFromName] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -178,6 +233,7 @@ function CreateApiKeyDialog({
         mode,
         ...(mode === 'existing' ? { address } : { localPart, domainId }),
         fromName,
+        logoUrl,
       });
       onCreated(res);
     } catch (err) {
@@ -209,8 +265,8 @@ function CreateApiKeyDialog({
     >
       <form id="create-api-key" onSubmit={submit} className="space-y-4">
         {error && <Alert tone="danger">{error}</Alert>}
-        <Field label="Key name" hint="Where this key will be used (e.g. Gitea, Nextcloud, App API).">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Gitea SMTP" required autoFocus />
+        <Field label="Key name" hint="Where this key will be used (e.g. Gitea, Nextcloud, TrueNAS).">
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="TrueNAS SMTP" required autoFocus />
         </Field>
         <Field label="Sender email">
           <div className="mb-2.5 flex">
@@ -234,7 +290,64 @@ function CreateApiKeyDialog({
           )}
         </Field>
         <Field label="Display name (optional)">
-          <Input value={fromName} onChange={(e) => setFromName(e.target.value)} placeholder="Acme Notifications" />
+          <Input value={fromName} onChange={(e) => setFromName(e.target.value)} placeholder="Reekhav TrueNAS" />
+        </Field>
+        <Field label="Logo (optional)">
+          <LogoUploadPicker value={logoUrl} onChange={setLogoUrl} />
+        </Field>
+      </form>
+    </Dialog>
+  );
+}
+
+function EditApiKeyDialog({ item, onClose, onSaved }: { item: ApiKeyRow; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(item.name);
+  const [fromAddress, setFromAddress] = useState(item.fromAddress);
+  const [fromName, setFromName] = useState(item.fromName);
+  const [logoUrl, setLogoUrl] = useState(item.logoUrl ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await patch(`/admin/api-keys/${item.id}`, { name, fromAddress, fromName, logoUrl });
+      onSaved();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Edit API / SMTP key"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" form="edit-api-key" loading={busy} disabled={!name.trim() || !fromAddress.trim()}>
+            Save changes
+          </Button>
+        </>
+      }
+    >
+      <form id="edit-api-key" onSubmit={submit} className="space-y-4">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Field label="Key name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+        </Field>
+        <Field label="Sender email">
+          <Input type="email" value={fromAddress} onChange={(e) => setFromAddress(e.target.value)} required />
+        </Field>
+        <Field label="Display name">
+          <Input value={fromName} onChange={(e) => setFromName(e.target.value)} />
+        </Field>
+        <Field label="Logo">
+          <LogoUploadPicker value={logoUrl} onChange={setLogoUrl} />
         </Field>
       </form>
     </Dialog>

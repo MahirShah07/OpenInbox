@@ -1070,16 +1070,18 @@ admin.get('/api-keys', async (c) => {
     name: string;
     from_address: string;
     from_name: string;
+    logo_url?: string;
     token_prefix: string;
     created_at: number;
     last_used_at: number | null;
-  }>(c.env.DB, 'SELECT id, name, from_address, from_name, token_prefix, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC');
+  }>(c.env.DB, 'SELECT id, name, from_address, from_name, logo_url, token_prefix, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC');
   return c.json(
     rows.map((r) => ({
       id: r.id,
       name: r.name,
       fromAddress: r.from_address,
       fromName: r.from_name,
+      logoUrl: r.logo_url ?? '',
       tokenPrefix: r.token_prefix,
       createdAt: r.created_at,
       lastUsedAt: r.last_used_at,
@@ -1095,10 +1097,12 @@ admin.post('/api-keys', async (c) => {
     localPart?: string;
     domainId?: number;
     fromName?: string;
+    logoUrl?: string;
   }>();
   const name = (body.name ?? '').trim() || 'API / SMTP Key';
   let fromAddress = '';
   let fromName = (body.fromName ?? '').trim();
+  const logoUrl = (body.logoUrl ?? '').trim();
 
   if (body.mode === 'new') {
     const domId = Number(body.domainId);
@@ -1147,11 +1151,12 @@ admin.post('/api-keys', async (c) => {
 
   await run(
     c.env.DB,
-    'INSERT INTO api_tokens (id, name, from_address, from_name, token_prefix, token_hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO api_tokens (id, name, from_address, from_name, logo_url, token_prefix, token_hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     name,
     fromAddress,
     fromName,
+    logoUrl,
     tokenPrefix,
     tokenHash,
     currentUser(c).id,
@@ -1164,10 +1169,39 @@ admin.post('/api-keys', async (c) => {
     name,
     fromAddress,
     fromName,
+    logoUrl,
     token: rawToken,
     tokenPrefix,
     createdAt: now,
   });
+});
+
+admin.patch('/api-keys/:id', async (c) => {
+  const id = intParam(c, 'id');
+  const existing = await first<{ id: number; name: string; from_address: string; from_name: string; logo_url?: string }>(
+    c.env.DB,
+    'SELECT id, name, from_address, from_name, logo_url FROM api_tokens WHERE id = ?',
+    id,
+  );
+  if (!existing) throw notFound('API key not found.');
+  const b = await c.req.json<{ name?: string; fromAddress?: string; fromName?: string; logoUrl?: string }>();
+  const name = b.name !== undefined ? b.name.trim() || existing.name : existing.name;
+  const fromAddress = b.fromAddress !== undefined ? b.fromAddress.trim().toLowerCase() : existing.from_address;
+  const fromName = b.fromName !== undefined ? b.fromName.trim() : existing.from_name;
+  const logoUrl = b.logoUrl !== undefined ? b.logoUrl.trim() : (existing.logo_url ?? '');
+  if (!fromAddress.includes('@')) throw badRequest('Enter a valid sender email address.');
+
+  await run(
+    c.env.DB,
+    'UPDATE api_tokens SET name = ?, from_address = ?, from_name = ?, logo_url = ? WHERE id = ?',
+    name,
+    fromAddress,
+    fromName,
+    logoUrl,
+    id,
+  );
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'api_key.updated', target: `${name} (${fromAddress})`, ip: clientIp(c) });
+  return c.json({ ok: true, id, name, fromAddress, fromName, logoUrl });
 });
 
 admin.delete('/api-keys/:id', async (c) => {
