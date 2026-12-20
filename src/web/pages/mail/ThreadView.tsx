@@ -849,8 +849,8 @@ function MessageItem({
           {m.direction === 'in' && (
             <>
               <dt className="text-faint">Security</dt>
-              <dd className={authOk(m) ? 'text-success' : 'text-warning'}>
-                SPF {m.auth.spf ?? 'n/a'} · DKIM {m.auth.dkim ?? 'n/a'} · DMARC {m.auth.dmarc ?? 'n/a'}
+              <dd className={(m.auth?.dmarc === 'pass' || (m.auth?.dkim === 'pass' && m.auth?.spf === 'pass')) ? 'text-success' : 'text-warning'}>
+                SPF {m.auth?.spf ?? 'n/a'} · DKIM {m.auth?.dkim ?? 'n/a'} · DMARC {m.auth?.dmarc ?? 'n/a'}
               </dd>
             </>
           )}
