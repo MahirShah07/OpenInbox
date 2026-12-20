@@ -196,11 +196,33 @@ export function Composer({
   const [linkUrl, setLinkUrl] = useState('');
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [m365Ready, setM365Ready] = useState(true);
   const draftId = useRef<number | undefined>(initial.draftId);
   const dirty = useRef(false);
   const saving = useRef<Promise<number | undefined> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const attachmentsOn = session?.storageMode !== 'text';
+
+  useEffect(() => {
+    if (!state.mailboxId || !state.from) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = async () => {
+      try {
+        const res = await api<{ ready: boolean }>(`/mailboxes/${state.mailboxId}/m365-ready?address=${encodeURIComponent(state.from)}`);
+        if (cancelled) return;
+        setM365Ready(res.ready);
+        if (!res.ready) timer = setTimeout(check, 3500);
+      } catch {
+        if (!cancelled) setM365Ready(true);
+      }
+    };
+    check();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [state.mailboxId, state.from]);
 
   const editor = useEditor({
     extensions: [StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer' } } }), SignatureBlock, Placeholder.configure({ placeholder: 'Write your message…' })],
@@ -282,6 +304,7 @@ export function Composer({
   }, [state, save, editor]);
 
   const send = async (sendAt?: number | null) => {
+    if (!m365Ready) return;
     if (!state.to.length && !state.cc.length && !state.bcc.length) return toast.error('Add at least one recipient.');
     if (state.attachments.some((a) => a.progress !== undefined && a.progress < 100)) return toast.error('Wait for attachments to finish uploading.');
     if (!state.subject.trim() && !window.confirm('Send without a subject?')) return;
@@ -426,18 +449,25 @@ export function Composer({
       })}
     </div>
   );
+  const provisioningBanner = !m365Ready ? (
+    <div className="flex items-center gap-2 border-b border-border bg-warning-soft px-4 py-2 text-xs font-medium text-warning">
+      <span className="h-2 w-2 animate-pulse rounded-full bg-warning" />
+      Still provisioning new mailbox using Microsoft… Sending will unlock automatically once ready.
+    </div>
+  ) : null;
+
   const sendButton = (
-    <div className={cn('flex shrink-0 rounded-lg bg-primary text-[13px] font-medium text-primary-fg shadow-card', inline ? 'h-8' : 'h-[34px]')}>
-      <button type="button" onClick={() => send()} className={cn('flex items-center gap-[7px] rounded-l-lg hover:bg-primary-hover', inline ? 'px-3' : 'px-3.5')}>
+    <div className={cn('flex shrink-0 rounded-lg text-[13px] font-medium shadow-card', m365Ready ? 'bg-primary text-primary-fg' : 'bg-surface-3 text-faint cursor-not-allowed', inline ? 'h-8' : 'h-[34px]')}>
+      <button type="button" disabled={!m365Ready} onClick={() => send()} className={cn('flex items-center gap-[7px] rounded-l-lg disabled:pointer-events-none', m365Ready && 'hover:bg-primary-hover', inline ? 'px-3' : 'px-3.5')}>
         <SendHorizontal className="h-3.5 w-3.5" />
-        Send
+        {m365Ready ? 'Send' : 'Provisioning…'}
       </button>
       <span className="w-px bg-white/20" />
       <Menu
         align="start"
         className="bottom-full mb-1 w-[280px]"
         trigger={({ onClick, open }) => (
-          <button type="button" onClick={onClick} className={cn('grid h-full place-items-center rounded-r-lg hover:bg-primary-hover', inline ? 'w-7' : 'w-[30px]', open && 'bg-primary-hover')} aria-label="Send later">
+          <button type="button" disabled={!m365Ready} onClick={onClick} className={cn('grid h-full place-items-center rounded-r-lg disabled:pointer-events-none', m365Ready && 'hover:bg-primary-hover', inline ? 'w-7' : 'w-[30px]', open && 'bg-primary-hover')} aria-label="Send later">
             <ChevronDown className="h-3.5 w-3.5" />
           </button>
         )}
@@ -536,6 +566,7 @@ export function Composer({
           </>
         )}
         {fromRow}
+        {provisioningBanner}
         <div className="editor editor-compact scroll-thin max-h-[50vh] min-h-0 overflow-y-auto">
           <EditorContent editor={editor} />
         </div>
@@ -598,6 +629,7 @@ export function Composer({
         <IconButton label="Close" onClick={close} icon={<X />} className={small} />
       </div>
       {fromRow}
+      {provisioningBanner}
       <RecipientInput label="To" value={state.to} onChange={(to) => update({ to })} autoFocus={!state.to.length} trailing={ccToggle} />
       {showCc && (
         <>

@@ -45,6 +45,49 @@ import { isValidAddress, normalizeAddress, singleLine } from '../mail/address';
 
 export const mail = new Hono<AppBindings>();
 
+mail.get('/mailboxes/:id/m365-ready', async (c) => {
+  const id = intParam(c, 'id');
+  await assertMailbox(c, id, 'send');
+  const m = await getMailbox(c.env.DB, id);
+  const addr = (c.req.query('address') || m.address).trim().toLowerCase();
+  const m365Row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' AND status != 'disabled' LIMIT 1");
+  if (!m365Row) return c.json({ ready: true, address: addr });
+  try {
+    const { decryptJson } = await import('../lib/crypto');
+    const cfg = await decryptJson<{ tenantId: string; clientId: string; clientSecret: string; defaultSender?: string; automationApiUrl?: string; automationApiKey?: string }>(c.env, m365Row.config);
+    const tokRes = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        scope: 'https://graph.microsoft.com/.default',
+        grant_type: 'client_credentials',
+      }).toString(),
+    });
+    if (!tokRes.ok) return c.json({ ready: true, address: addr });
+    const tok = (await tokRes.json()) as { access_token?: string };
+    if (!tok.access_token) return c.json({ ready: true, address: addr });
+    const mfRes = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(addr)}/mailFolders?$top=1`, {
+      headers: { Authorization: `Bearer ${tok.access_token}` },
+    });
+    if (mfRes.ok) return c.json({ ready: true, address: addr });
+    // Trigger best-effort ensure-alias while still provisioning.
+    const apiUrl = (cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
+    fetch(`${apiUrl}/api/mailbox/ensure-alias`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}`,
+      },
+      body: JSON.stringify({ address: addr, displayName: m.display_name || addr.split('@')[0], mailbox: cfg.defaultSender || '' }),
+    }).catch(() => undefined);
+    return c.json({ ready: false, address: addr, status: 'provisioning' });
+  } catch {
+    return c.json({ ready: true, address: addr });
+  }
+});
+
 mail.get('/mailboxes', async (c) => {
   const user = currentUser(c);
   const access = await accessibleMailboxes(c.env.DB, user);
