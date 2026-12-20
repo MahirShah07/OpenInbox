@@ -65,8 +65,6 @@ export async function overview(env: Env, settings: AppSettings) {
     { id: 'provider', label: 'Connect a sending provider', done: hasProvider, href: '/admin/integrations' },
     { id: 'sending', label: 'Verify your domain for sending', done: domains.some((d) => verifiedIds.has(d.id)) || providers.some((p) => !PROVIDER_INFO[p.type].hasDomainApi), href: '/admin/domains' },
     { id: 'users', label: 'Add your team or more inboxes', done: (counts?.mailboxes ?? 0) > 1 || (counts?.users ?? 0) > 1, href: '/admin/users', optional: true },
-    { id: 'attachments', label: 'Enable attachments (R2)', done: settings.storageMode === 'r2', href: '/admin/integrations#storage', optional: true },
-    { id: 'appdomain', label: 'Open the app on mail.yourdomain', done: domains.some((d) => !!d.app_hostname), href: '/admin/domains', optional: true },
   ];
 
   return {
