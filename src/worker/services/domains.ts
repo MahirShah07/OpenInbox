@@ -194,9 +194,12 @@ async function stepDmarc(cf: Cloudflare, d: DomainRow): Promise<string> {
 // instead of failing, and the client asks again.
 class RoutingSettling extends Error {}
 
-async function stepVerify(cf: Cloudflare, d: DomainRow, workerName: string): Promise<string> {
+async function stepVerify(cf: Cloudflare, d: DomainRow, workerName: string, state: SetupState): Promise<string> {
   const routing = await getRouting(cf, d.zone_id);
   if (routing.status !== 'ready') {
+    if (!state.replaceMx) {
+      return 'Using existing mail provider MX (per-email forwarding active).';
+    }
     const problems = await routingDnsProblems(cf, d.zone_id);
     if (!problems.length) throw new RoutingSettling(`Cloudflare is still finishing Email Routing (status "${routing.status}"). This can take a minute.`);
     throw new Error(`Email Routing status is "${routing.status}". ${problems.join('. ')}`.trim());
@@ -221,7 +224,7 @@ export async function runDomainStep(env: Env, settings: AppSettings, domainId: n
     if (step === 'routing') message = await stepRouting(cf, d, state);
     else if (step === 'catchall') message = await stepCatchAll(cf, d, workerName);
     else if (step === 'dmarc') message = await stepDmarc(cf, d);
-    else message = await stepVerify(cf, d, workerName);
+    else message = await stepVerify(cf, d, workerName, state);
     state.steps[step] = { status: 'done', message, at: Date.now() };
     const allDone = DOMAIN_STEPS.every((s) => state.steps[s.id]?.status === 'done' || state.steps[s.id]?.status === 'skipped');
     await saveState(env.DB, d, state, allDone ? 'active' : undefined);

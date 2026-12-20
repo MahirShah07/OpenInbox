@@ -37,6 +37,36 @@ export function ApiKeysPage() {
   const [editing, setEditing] = useState<ApiKeyRow | null>(null);
   const [created, setCreated] = useState<CreatedToken | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [colWidths, setColWidths] = useState<number[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('oi.apikeys.cols') || 'null');
+      if (Array.isArray(saved) && saved.length === 4) return saved;
+    } catch {
+      // ignore
+    }
+    return [220, 240, 140, 110];
+  });
+
+  const startResize = (idx: number, e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = colWidths[idx];
+    const onMove = (ev: MouseEvent) => {
+      const next = [...colWidths];
+      next[idx] = Math.max(90, Math.min(480, startW + (ev.clientX - startX)));
+      setColWidths(next);
+      localStorage.setItem('oi.apikeys.cols', JSON.stringify(next));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+    };
+    document.body.style.cursor = 'col-resize';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+  const gridTemplate = `${colWidths[0]}px ${colWidths[1]}px ${colWidths[2]}px ${colWidths[3]}px minmax(108px, 1fr)`;
 
   if (keys.isLoading) return <PageSpinner />;
   const list = keys.data ?? [];
@@ -103,16 +133,22 @@ export function ApiKeysPage() {
           </EmptyState>
         </Card>
       ) : (
-        <Card className="overflow-hidden">
-          <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.6fr)_130px_110px_108px] items-center gap-4 border-b border-border bg-surface-2 px-5 h-[38px] text-xs font-medium text-faint md:grid">
-            <span>Name &amp; Logo</span>
-            <span>Sender email</span>
-            <span>Token</span>
-            <span>Last used</span>
+        <Card className="overflow-x-auto">
+          <div style={{ gridTemplateColumns: gridTemplate }} className="hidden items-center gap-4 border-b border-border bg-surface-2 px-5 h-[38px] text-xs font-medium text-faint md:grid">
+            {(['Name & Logo', 'Sender email', 'Token', 'Last used'] as const).map((label, idx) => (
+              <div key={label} className="relative flex items-center pr-2 select-none">
+                <span className="truncate">{label}</span>
+                <span
+                  onMouseDown={(e) => startResize(idx, e)}
+                  title="Drag to resize column"
+                  className="absolute top-0 right-0 bottom-0 w-2 cursor-col-resize hover:bg-primary/40"
+                />
+              </div>
+            ))}
             <span />
           </div>
           {list.map((k) => (
-            <div key={k.id} className="grid grid-cols-[minmax(0,1fr)_108px] items-center gap-4 border-b border-border px-5 py-3 text-[13px] last:border-b-0 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.6fr)_130px_110px_108px]">
+            <div key={k.id} style={{ gridTemplateColumns: gridTemplate }} className="grid grid-cols-[minmax(0,1fr)_108px] items-center gap-4 border-b border-border px-5 py-3 text-[13px] last:border-b-0 max-md:!grid-cols-[minmax(0,1fr)_108px]">
               <div className="flex min-w-0 items-center gap-3">
                 {k.logoUrl ? (
                   <img src={k.logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border bg-white object-cover" />

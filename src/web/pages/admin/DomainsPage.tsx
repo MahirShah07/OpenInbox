@@ -177,6 +177,7 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
   const [removing, setRemoving] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
   const [confirmForce, setConfirmForce] = useState(false);
+  const [repairPrompt, setRepairPrompt] = useState(false);
   const dnsInfo = useQuery({
     queryKey: ['admin', 'domain-dns', d.id],
     queryFn: () => get<{ mxState: string; wholeDomainForwarded: boolean; records: { type: string; name: string; content: string; priority?: number; meaning: string }[] }>(`/admin/domains/${d.id}/dns-records`),
@@ -235,7 +236,15 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
           <Button size="xs" icon={<ListChecks />} onClick={() => setShowHealth((s) => !s)} className={cn(showHealth && 'bg-surface-2')}>
             DNS records
           </Button>
-          <Button size="xs" icon={<Wrench />} loading={busy === 'repair'} onClick={() => run('repair', () => post(`/admin/domains/${d.id}/repair`).then(onChanged), 'Repair finished')}>
+          <Button
+            size="xs"
+            icon={<Wrench />}
+            loading={busy === 'repair' || busy === 'force'}
+            onClick={() => {
+              if (dnsInfo.data?.mxState === 'other') setRepairPrompt(true);
+              else run('repair', () => post(`/admin/domains/${d.id}/repair`).then(onChanged), 'Repair finished');
+            }}
+          >
             Repair
           </Button>
           <Menu trigger={({ onClick }) => <IconButton label="More" onClick={onClick} icon={<Ellipsis />} />}>
@@ -363,6 +372,57 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
           }}
         />
       )}
+      <Dialog
+        open={repairPrompt}
+        onClose={() => setRepairPrompt(false)}
+        title={`Existing mail provider on ${d.name}`}
+        description="Another mail provider (such as Microsoft 365) currently handles MX records for this domain."
+        size="sm"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button onClick={() => setRepairPrompt(false)}>Cancel</Button>
+            <Button
+              loading={busy === 'repair'}
+              onClick={() =>
+                run(
+                  'repair',
+                  () =>
+                    post(`/admin/domains/${d.id}/repair`).then(() => {
+                      setRepairPrompt(false);
+                      dnsInfo.refetch();
+                      onChanged();
+                    }),
+                  'Repair finished (existing MX preserved)',
+                )
+              }
+            >
+              Keep existing MX (single-email forward)
+            </Button>
+            <Button
+              variant="primary"
+              loading={busy === 'force'}
+              onClick={() =>
+                run(
+                  'force',
+                  () =>
+                    post(`/admin/domains/${d.id}/force-forward`).then(() => {
+                      setRepairPrompt(false);
+                      dnsInfo.refetch();
+                      onChanged();
+                    }),
+                  'Whole domain forwarded to OpenInbox',
+                )
+              }
+            >
+              Forward whole domain here (replace MX)
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-[13px] text-muted">
+          Choose whether to keep your existing MX records (and forward individual emails) or replace MX records so all mail for <b>{d.name}</b> comes directly to OpenInbox.
+        </p>
+      </Dialog>
       <ConfirmDialog
         open={confirmForce}
         danger
