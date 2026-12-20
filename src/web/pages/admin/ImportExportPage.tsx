@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { zipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import { Check, ChevronDown, Download, FileUp, Search, X } from 'lucide-react';
 import { api, errorText, get } from '../../lib/api';
 import { useInvalidate } from '../../lib/hooks';
@@ -133,15 +133,54 @@ export function ImportExportPage() {
     setError('');
     let done = 0;
     let dupes = 0;
-    for (const file of Array.from(files)) {
-      setProgress(`Importing ${done + 1} of ${files.length}…`);
+
+    const importOne = async (raw: Blob | Uint8Array, label: string) => {
+      setProgress(`Importing message ${done + 1} (${label})…`);
       try {
-        const r = await api<{ status: string }>(`/mailboxes/${effectiveImportId}/import`, { raw: file, headers: { 'Content-Type': 'message/rfc822' } });
+        const body = raw instanceof Uint8Array ? new Blob([raw as BlobPart], { type: 'message/rfc822' }) : raw;
+        const r = await api<{ status: string }>(`/mailboxes/${effectiveImportId}/import`, { raw: body, headers: { 'Content-Type': 'message/rfc822' } });
         if (r.status === 'duplicate') dupes++;
       } catch (e) {
-        setError(`${file.name}: ${errorText(e)}`);
+        setError(`${label}: ${errorText(e)}`);
       }
       done++;
+    };
+
+    for (const file of Array.from(files)) {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.zip') || lower.endsWith('.pst') || lower.endsWith('.ost')) {
+        setProgress(`Reading ${file.name}…`);
+        const buf = new Uint8Array(await file.arrayBuffer());
+        // Check ZIP magic (PK\x03\x04) vs native Outlook !BDN binary PST/OST
+        if (buf[0] === 0x50 && buf[1] === 0x4b) {
+          try {
+            const entries = unzipSync(buf);
+            const emlEntries = Object.entries(entries).filter(([name]) => name.toLowerCase().endsWith('.eml'));
+            if (emlEntries.length === 0) {
+              setError(`${file.name}: No .eml messages found inside archive.`);
+            } else {
+              for (const [name, data] of emlEntries) {
+                await importOne(data, name);
+              }
+            }
+          } catch (e) {
+            setError(`${file.name}: ${errorText(e)}`);
+          }
+        } else if (buf[0] === 0x21 && buf[1] === 0x42 && buf[2] === 0x44 && buf[3] === 0x4e) {
+          setError(`${file.name}: Native binary Outlook .pst/.ost must be converted to .eml/.mbox (or exported from OpenInbox) before browser import.`);
+        } else {
+          setError(`${file.name}: Unrecognized .pst/.ost/.zip format.`);
+        }
+      } else if (lower.endsWith('.mbox')) {
+        setProgress(`Parsing ${file.name}…`);
+        const text = await file.text();
+        const parts = text.split(/^From [^\r\n]*\r?\n/m).filter((p) => p.trim().length > 0);
+        for (let i = 0; i < parts.length; i++) {
+          await importOne(new TextEncoder().encode(parts[i]), `${file.name} #${i + 1}`);
+        }
+      } else {
+        await importOne(file, file.name);
+      }
     }
     setProgress(`Imported ${done - dupes} message${done - dupes === 1 ? '' : 's'}${dupes ? ` (${dupes} duplicate)` : ''}.`);
     invalidate(['threads'], ['mailboxes'], ['admin', 'mailboxes']);
@@ -223,7 +262,7 @@ export function ImportExportPage() {
       </Card>
 
       <Card>
-        <CardHeader icon={<FileUp className="h-5 w-5" />} title="Import .eml messages" description="Imported messages are placed into the selected inbox's Archive." />
+        <CardHeader icon={<FileUp className="h-5 w-5" />} title="Import messages (.eml, .pst, .ost, .zip, .mbox)" description="Imported messages are placed into the selected inbox's Archive." />
         <div className="space-y-4 p-5">
           <Field label="Target inbox" className="max-w-sm">
             <CustomSelect
@@ -233,8 +272,8 @@ export function ImportExportPage() {
             />
           </Field>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface-2 px-3.5 py-2 text-sm font-medium hover:bg-surface-3">
-            <FileUp className="h-4 w-4" /> Select .eml files to import
-            <input type="file" accept=".eml,message/rfc822" multiple hidden onChange={(e) => e.target.files && importFiles(e.target.files)} />
+            <FileUp className="h-4 w-4" /> Select .eml, .pst, .ost, .zip, or .mbox files
+            <input type="file" accept=".eml,.pst,.ost,.zip,.mbox,message/rfc822,application/zip,application/octet-stream" multiple hidden onChange={(e) => e.target.files && importFiles(e.target.files)} />
           </label>
         </div>
       </Card>
