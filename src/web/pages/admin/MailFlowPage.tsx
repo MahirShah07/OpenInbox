@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CircleCheck, CircleX, Cloud, OctagonAlert, RefreshCw, RotateCw, Search, Trash2, TriangleAlert, Waypoints } from 'lucide-react';
+import { Link } from 'react-router';
+import { CircleCheck, CircleX, Cloud, Globe, OctagonAlert, Plug, RefreshCw, RotateCw, Search, Trash2, TriangleAlert, Waypoints } from 'lucide-react';
 import { del, get, post } from '../../lib/api';
 import { bytes, fullDate, timeAgo } from '../../lib/format';
 import { useAction, useInvalidate, useResizableColumns } from '../../lib/hooks';
 import { cn } from '../../lib/utils';
 import { Button } from '../../components/ui/button';
+import { CustomSelect } from '../../components/ui/form';
 import { Alert, Card, EmptyState, PageHeader, PageSpinner, Tabs, type Tone } from '../../components/ui/misc';
+import { useOverview } from './data';
 
 interface InboundEntry {
   id: number;
@@ -76,6 +79,10 @@ export function MailFlowPage() {
   const [filter, setFilter] = useState('');
   const [status, setStatus] = useState('');
   const failures = useQuery({ queryKey: ['admin', 'failures'], queryFn: () => get<Failure[]>('/admin/failures') });
+  const overview = useOverview();
+  const domainErrors = overview.data?.domains.filter((d) => d.status === 'error') ?? [];
+  const providerErrors = overview.data?.providers.filter((p) => p.status === 'error') ?? [];
+  const problemCount = (failures.data?.length ?? 0) + domainErrors.length + providerErrors.length;
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title="Mail flow" description="What happened to recent mail: deliveries, rejections, spam, and sends that need attention." />
@@ -85,7 +92,7 @@ export function MailFlowPage() {
         tabs={[
           { value: 'inbound', label: 'Inbound log' },
           { value: 'cloudflare', label: 'Cloudflare Email Routing' },
-          { value: 'failures', label: 'Problems', count: failures.data?.length, tone: 'danger' },
+          { value: 'failures', label: 'Problems', count: problemCount, tone: 'danger' },
         ]}
       >
         {tab !== 'failures' && (
@@ -95,19 +102,23 @@ export function MailFlowPage() {
           </div>
         )}
         {tab === 'inbound' && (
-          <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Outcome" className="select-chevron h-[30px] rounded-[7px] border border-border bg-surface pr-8 pl-2.5 text-[12.5px] text-muted outline-none">
-            <option value="">All outcomes</option>
-            {['delivered', 'spam', 'rejected', 'duplicate', 'unparsed'].map((s) => (
-              <option key={s} value={s}>
-                {s[0].toUpperCase() + s.slice(1)}
-              </option>
-            ))}
-          </select>
+          <CustomSelect
+            value={status}
+            onChange={setStatus}
+            options={[
+              { value: '', label: 'All outcomes' },
+              ...['delivered', 'spam', 'rejected', 'duplicate', 'unparsed'].map((s) => ({
+                value: s,
+                label: s[0].toUpperCase() + s.slice(1),
+              })),
+            ]}
+            className="w-40"
+          />
         )}
       </Tabs>
       {tab === 'inbound' && <InboundLog status={status} filter={filter} />}
       {tab === 'cloudflare' && <CloudflareLog filter={filter} />}
-      {tab === 'failures' && <Failures data={failures.data} loading={failures.isLoading} />}
+      {tab === 'failures' && <Failures data={failures.data} domainErrors={domainErrors} providerErrors={providerErrors} loading={failures.isLoading} />}
     </div>
   );
 }
@@ -231,11 +242,22 @@ function CloudflareLog({ filter }: { filter: string }) {
   );
 }
 
-function Failures({ data, loading }: { data?: Failure[]; loading: boolean }) {
+function Failures({
+  data,
+  domainErrors,
+  providerErrors,
+  loading,
+}: {
+  data?: Failure[];
+  domainErrors: { id: number; name: string; status: string }[];
+  providerErrors: { id: number; name: string; lastError: string | null }[];
+  loading: boolean;
+}) {
   const { run, busy } = useAction();
   const invalidate = useInvalidate();
   if (loading) return <PageSpinner />;
-  if (!data?.length)
+  const total = (data?.length ?? 0) + domainErrors.length + providerErrors.length;
+  if (!total)
     return (
       <Card>
         <EmptyState icon={<CircleCheck />} tone="success" title="No problems">
@@ -247,28 +269,58 @@ function Failures({ data, loading }: { data?: Failure[]; loading: boolean }) {
     <Card className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-border bg-surface-2 px-5 py-2.5 text-xs">
         <span className="font-medium text-muted">
-          {data.length} {data.length === 1 ? 'problem' : 'problems'}
+          {total} {total === 1 ? 'problem' : 'problems'}
         </span>
-        <Button
-          size="xs"
-          variant="ghost"
-          icon={<Trash2 />}
-          loading={busy === 'clear-all'}
-          onClick={() =>
-            run(
-              'clear-all',
-              async () => {
-                await del('/admin/failures');
-                await invalidate(['admin', 'failures'], ['admin', 'overview']);
-              },
-              'All problems cleared',
-            )
-          }
-        >
-          Clear all
-        </Button>
+        {!!data?.length && (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={<Trash2 />}
+            loading={busy === 'clear-all'}
+            onClick={() =>
+              run(
+                'clear-all',
+                async () => {
+                  await del('/admin/failures');
+                  await invalidate(['admin', 'failures'], ['admin', 'overview']);
+                },
+                'All problems cleared',
+              )
+            }
+          >
+            Clear all
+          </Button>
+        )}
       </div>
-      {data.map((f) => (
+      {domainErrors.map((d) => (
+        <div key={`dom-${d.id}`} className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3.5 last:border-b-0">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[7px] bg-danger-soft text-danger">
+            <Globe className="h-3.5 w-3.5" />
+          </span>
+          <div className="min-w-60 flex-1">
+            <div className="text-[13px] font-semibold">Domain {d.name} has an error</div>
+            <div className="text-xs text-muted">Check DNS records or repair routing on the Domains page.</div>
+          </div>
+          <Link to="/admin/domains" className="text-xs font-medium text-primary-text hover:underline">
+            Open Domains →
+          </Link>
+        </div>
+      ))}
+      {providerErrors.map((p) => (
+        <div key={`prov-${p.id}`} className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3.5 last:border-b-0">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[7px] bg-danger-soft text-danger">
+            <Plug className="h-3.5 w-3.5" />
+          </span>
+          <div className="min-w-60 flex-1">
+            <div className="text-[13px] font-semibold">Sending provider {p.name} reported an error</div>
+            {p.lastError && <div className="mt-0.5 text-xs text-danger">{p.lastError}</div>}
+          </div>
+          <Link to="/admin/integrations" className="text-xs font-medium text-primary-text hover:underline">
+            Open Integrations →
+          </Link>
+        </div>
+      ))}
+      {(data ?? []).map((f) => (
         <div key={f.id} className="flex flex-wrap items-start gap-3 border-b border-border px-5 py-3.5 last:border-b-0">
           <span className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-[7px]', f.kind === 'failed' ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning')}>
             {f.kind === 'failed' ? <CircleX className="h-3.5 w-3.5" /> : <OctagonAlert className="h-3.5 w-3.5" />}
