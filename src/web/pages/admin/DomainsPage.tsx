@@ -13,69 +13,63 @@ import { Checkbox, CustomSelect, Field, Input, Select } from '../../components/u
 import { Alert, Card, EmptyState, IconTile, PageHeader, PageSpinner } from '../../components/ui/misc';
 import { ConfirmDialog, Dialog, Menu, MenuItem } from '../../components/ui/overlay';
 
-function SingleForwardDialog({ domain, onClose, onDone }: { domain: DomainInfo; onClose: () => void; onDone: () => void }) {
-  const [email, setEmail] = useState(`mahir.shah@${domain.name}`);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [result, setResult] = useState<{ email: string; forwardTarget: string } | null>(null);
+function UseDomainHereDialog({ domain, onClose, onForceForward }: { domain: DomainInfo; onClose: () => void; onForceForward: () => void }) {
+  const [checkAddr, setCheckAddr] = useState(`info@${domain.name}`);
+  const [checking, setChecking] = useState(false);
+  const [checkResult, setCheckResult] = useState<{ exists: boolean; displayName?: string; recipientType?: string } | null>(null);
 
-  const submit = async (e: React.FormEvent) => {
+  const runCheck = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
-    setError('');
+    setChecking(true);
     try {
-      const r = await post<{ ok: boolean; email: string; forwardTarget: string }>(`/admin/domains/${domain.id}/setup-single-forward`, { email });
-      setResult(r);
-      onDone();
-    } catch (err) {
-      setError(errorText(err));
+      const r = await get<{ exists: boolean; displayName?: string; recipientType?: string }>(`/admin/m365/check-address?address=${encodeURIComponent(checkAddr.trim())}`);
+      setCheckResult(r);
     } finally {
-      setBusy(false);
+      setChecking(false);
     }
   };
 
   return (
-    <Dialog open onClose={onClose} title={`Forward one email on ${domain.name}`} size="sm">
-      <form onSubmit={submit} className="space-y-4">
+    <Dialog open onClose={onClose} title={`Use ${domain.name} in OpenInbox`} size="md">
+      <div className="space-y-4 text-[13px]">
         <Alert tone="neutral">
-          Existing Microsoft 365 MX records on <b>{domain.name}</b> will <b>not</b> be modified, so all other @{domain.name} mailboxes keep working normally.
+          <b>How it works when creating a new email:</b>
+          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-muted">
+            <li>OpenInbox automatically checks Microsoft 365 first. If the email already exists in M365, you&apos;ll be asked to delete it from M365 before creating it here.</li>
+            <li>For new emails on <b>{domain.name}</b>, OpenInbox automatically sets up single-email forwarding (or uses Cloudflare MX if you force-forward the whole domain) so mail lands in your OpenInbox inbox without breaking existing M365 mailboxes.</li>
+          </ul>
         </Alert>
-        <div className="flex flex-wrap gap-2">
-          <a
-            href={`https://dash.cloudflare.com/?to=/:account/${domain.name}/dns/records`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 text-xs font-medium text-fg hover:bg-surface-3"
-          >
-            Open Cloudflare DNS <ExternalLink className="h-3 w-3" />
-          </a>
-          <a
-            href={`https://dash.cloudflare.com/?to=/:account/${domain.name}/email/routing/overview`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 text-xs font-medium text-fg hover:bg-surface-3"
-          >
-            Open Cloudflare Email Routing <ExternalLink className="h-3 w-3" />
-          </a>
-        </div>
-        <Field label="Email address to forward into OpenInbox" hint={`Only this @${domain.name} address will forward to OpenInbox.`}>
-          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder={`user@${domain.name}`} />
-        </Field>
-        {error && <Alert tone="danger">{error}</Alert>}
-        {result && (
-          <Alert tone="success">
-            Forwarding active: <b>{result.email}</b> → <code className="text-xs">{result.forwardTarget}</code> → OpenInbox.
-          </Alert>
-        )}
-        <div className="flex justify-end gap-2">
+
+        <form onSubmit={runCheck} className="space-y-2 rounded-lg border border-border bg-surface-2 p-3.5">
+          <div className="font-medium text-fg">Check if an email already exists in Microsoft 365</div>
+          <div className="flex gap-2">
+            <Input type="email" value={checkAddr} onChange={(e) => setCheckAddr(e.target.value)} required placeholder={`info@${domain.name}`} />
+            <Button type="submit" size="sm" loading={checking}>
+              Check
+            </Button>
+          </div>
+          {checkResult && (
+            checkResult.exists ? (
+              <Alert tone="danger">
+                <b>{checkAddr}</b> exists in Microsoft 365 ({checkResult.displayName || checkResult.recipientType || 'Mailbox'}). Delete it in M365 first before creating it here.
+              </Alert>
+            ) : (
+              <Alert tone="success">
+                <b>{checkAddr}</b> is free (not in Microsoft 365) — ready to create in Inboxes!
+              </Alert>
+            )
+          )}
+        </form>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <Button type="button" variant="primary" size="sm" onClick={onForceForward}>
+            Force forward whole domain (replace MX)
+          </Button>
           <Button type="button" onClick={onClose}>
             Close
           </Button>
-          <Button type="submit" variant="primary" loading={busy}>
-            Setup forwarding
-          </Button>
         </div>
-      </form>
+      </div>
     </Dialog>
   );
 }
@@ -130,13 +124,14 @@ export function DomainsPage() {
   );
 }
 
-function StepList({ steps, running }: { steps: DomainSetupStep[]; running?: boolean }) {
+function StepList({ steps, running, onUseDomainHere }: { steps: DomainSetupStep[]; running?: boolean; onUseDomainHere?: () => void }) {
   const active = steps.findIndex((s) => s.status !== 'done' && s.status !== 'skipped');
   return (
     <div className="flex flex-col">
       {steps.map((s, i) => {
         const state = s.status === 'done' || s.status === 'skipped' ? 'done' : s.status === 'error' ? 'err' : running && i === active ? 'run' : 'wait';
         const tile = { done: 'bg-success-soft text-success', err: 'bg-danger-soft text-danger', run: 'bg-primary-soft text-primary-text', wait: 'bg-surface-2 text-faint' }[state];
+        const isVerifyStep = state !== 'done' && (s.id === 'verify' || /check that mail can arrive/i.test(s.label));
         return (
           <div key={s.id} className="relative flex gap-3 pb-3.5 last:pb-0">
             {i < steps.length - 1 && <span className="absolute top-[24px] bottom-0.5 left-[10.5px] w-px bg-border" />}
@@ -144,7 +139,18 @@ function StepList({ steps, running }: { steps: DomainSetupStep[]; running?: bool
               {state === 'done' ? <Check /> : state === 'err' ? <X /> : state === 'run' ? <LoaderCircle className="animate-spin" /> : <CircleDashed />}
             </span>
             <div className="min-w-0 flex-1 pt-px leading-snug">
-              <div className={cn('text-[13px]', state === 'run' || state === 'err' ? 'font-semibold' : 'font-[450]', state === 'wait' && 'text-faint')}>{s.label}</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={cn('text-[13px]', state === 'run' || state === 'err' ? 'font-semibold' : 'font-[450]', state === 'wait' && 'text-faint')}>{s.label}</span>
+                {isVerifyStep && onUseDomainHere && (
+                  <button
+                    type="button"
+                    onClick={onUseDomainHere}
+                    className="text-xs font-medium text-primary-text hover:underline"
+                  >
+                    Still want to use this domain here?
+                  </button>
+                )}
+              </div>
               {s.message && <div className={cn('mt-0.5 text-xs break-words', state === 'err' ? 'text-danger' : 'text-muted')}>{s.message}</div>}
             </div>
           </div>
@@ -167,7 +173,7 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
   const { run, busy } = useAction();
   const [steps, setSteps] = useState<DomainSetupStep[] | null>(null);
   const [running, setRunning] = useState(false);
-  const [forwardOpen, setForwardOpen] = useState(false);
+  const [useDomainOpen, setUseDomainOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
   const [confirmForce, setConfirmForce] = useState(false);
@@ -255,7 +261,7 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
             </Button>
           </div>
           <div className="rounded-lg bg-surface px-3.5 py-3">
-            <StepList steps={shownSteps} running={running} />
+            <StepList steps={shownSteps} running={running} onUseDomainHere={() => setUseDomainOpen(true)} />
           </div>
         </div>
       )}
@@ -304,53 +310,26 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
             ]}
           />
         </Field>
-        {!wholeDomainForwarded && (
-          <>
-            {dnsInfo.data?.records?.length ? (
-              <Field label="Current Microsoft / mail DNS records" hint="What each active record on this domain does." className="sm:col-span-2">
-                <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface text-xs">
-                  {dnsInfo.data.records.map((r, idx) => (
-                    <div key={`${r.type}-${r.name}-${idx}`} className="flex flex-col gap-0.5 px-3 py-2">
-                      <div className="flex items-center gap-2 font-mono text-[12px]">
-                        <span className="rounded bg-surface-2 px-1.5 py-0.5 font-sans font-semibold text-fg">{r.type}</span>
-                        <span className="truncate font-medium text-fg">{r.content}</span>
-                      </div>
-                      <span className="text-muted">{r.meaning}</span>
-                    </div>
-                  ))}
+        {!wholeDomainForwarded && dnsInfo.data?.records?.length ? (
+          <Field label="Current Microsoft / mail DNS records" hint="What each active record on this domain does." className="sm:col-span-2">
+            <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface text-xs">
+              {dnsInfo.data.records.map((r, idx) => (
+                <div key={`${r.type}-${r.name}-${idx}`} className="flex flex-col gap-0.5 px-3 py-2">
+                  <div className="flex items-center gap-2 font-mono text-[12px]">
+                    <span className="rounded bg-surface-2 px-1.5 py-0.5 font-sans font-semibold text-fg">{r.type}</span>
+                    <span className="truncate font-medium text-fg">{r.content}</span>
+                  </div>
+                  <span className="text-muted">{r.meaning}</span>
                 </div>
-                <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                  <Button size="sm" variant="primary" loading={busy === 'force'} onClick={() => setConfirmForce(true)}>
-                    Force forward whole domain to OpenInbox
-                  </Button>
-                </div>
-              </Field>
-            ) : null}
-            <Field label="Cloudflare DNS & single-email forwarding" hint="Set up forwarding for one email ID without modifying existing Microsoft 365 MX records.">
-              <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" onClick={() => setForwardOpen(true)}>
-                  Forward one email
-                </Button>
-                <a
-                  href={`https://dash.cloudflare.com/?to=/:account/${d.name}/dns/records`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-muted hover:text-fg"
-                >
-                  Cloudflare DNS <ExternalLink className="h-3 w-3" />
-                </a>
-                <a
-                  href={`https://dash.cloudflare.com/?to=/:account/${d.name}/email/routing/overview`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-muted hover:text-fg"
-                >
-                  Email Routing <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </Field>
-          </>
-        )}
+              ))}
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="primary" loading={busy === 'force'} onClick={() => setConfirmForce(true)}>
+                Force forward whole domain to OpenInbox
+              </Button>
+            </div>
+          </Field>
+        ) : null}
         <Field label="Addresses that bypass OpenInbox" hint="Mail to these keeps going to its existing Email Routing rule.">
           {health?.conflicts?.length ? (
             <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border border-border px-2 py-[5px]">
@@ -374,12 +353,13 @@ function DomainCard({ domain: d, mailboxes, providers, onChanged }: { domain: Do
           )}
         </Field>
       </div>
-      {forwardOpen && (
-        <SingleForwardDialog
+      {useDomainOpen && (
+        <UseDomainHereDialog
           domain={d}
-          onClose={() => setForwardOpen(false)}
-          onDone={() => {
-            onChanged();
+          onClose={() => setUseDomainOpen(false)}
+          onForceForward={() => {
+            setUseDomainOpen(false);
+            setConfirmForce(true);
           }}
         />
       )}
