@@ -49,3 +49,40 @@ export function useInterval(fn: () => void, ms: number | null): void {
     return () => clearInterval(id);
   }, [ms]);
 }
+
+export function useResizableColumns(storageKey: string, defaults: number[], min = 70, max = 560) {
+  const [widths, setWidths] = useState<number[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (Array.isArray(saved) && saved.length === defaults.length) return saved;
+    } catch {
+      // ignore
+    }
+    return defaults;
+  });
+
+  const startResize = useCallback(
+    (idx: number, e: React.MouseEvent) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = widths[idx];
+      const onMove = (ev: MouseEvent) => {
+        const next = [...widths];
+        next[idx] = Math.max(min, Math.min(max, startW + (ev.clientX - startX)));
+        setWidths(next);
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        document.body.style.cursor = '';
+      };
+      document.body.style.cursor = 'col-resize';
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [widths, storageKey, min, max],
+  );
+
+  return { widths, startResize };
+}

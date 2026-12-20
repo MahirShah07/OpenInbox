@@ -4,10 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, AtSign, ChevronRight, ExternalLink, ImageUp, Inbox, Plus, Search, Trash2, UsersRound, X } from 'lucide-react';
 import { del, get, patch, post, put, errorText } from '../../lib/api';
 import { num } from '../../lib/format';
-import { useAction, useInvalidate } from '../../lib/hooks';
+import { useAction, useInvalidate, useResizableColumns } from '../../lib/hooks';
 import { cn } from '../../lib/utils';
 import type { DomainInfo, MailboxAdmin, UserSummary } from '../../lib/types';
-import { ImageCropperModal } from '../../components/ImageCropperModal';
+import { HoverLogoPicker, ImageCropperModal } from '../../components/ImageCropperModal';
 import { Button, IconButton } from '../../components/ui/button';
 import { AddressInput, ChoiceCards, Field, Input, SegmentedControl, Switch, Tick } from '../../components/ui/form';
 import { Alert, Avatar, Card, CardHeader, EmptyState, PageHeader, PageSpinner } from '../../components/ui/misc';
@@ -18,7 +18,7 @@ const KIND_OPTIONS = [
   { value: 'shared' as const, label: 'Shared', hint: 'Shared inboxes add assignment and internal notes for teams.' },
 ];
 
-const grid = 'grid grid-cols-[minmax(0,1fr)_20px] items-center gap-4 px-5 md:grid-cols-[minmax(0,2.2fr)_110px_150px_minmax(0,1.4fr)_70px_20px]';
+const grid = 'grid grid-cols-[minmax(0,1fr)_20px] items-center gap-4 px-5 md:[grid-template-columns:var(--cols)]';
 
 function useMailboxesAdmin() {
   return useQuery({ queryKey: ['admin', 'mailboxes'], queryFn: () => get<MailboxAdmin[]>('/admin/mailboxes') });
@@ -79,6 +79,12 @@ export function InboxesPage() {
   const [filter, setFilter] = useState('');
   const [kind, setKind] = useState<'all' | 'personal' | 'shared'>('all');
   const refresh = useRefresh();
+  const { widths, startResize } = useResizableColumns('oi.inboxes.cols', [280, 110, 150, 180, 70], 60, 480);
+  const gridTemplate = `${widths[0]}px ${widths[1]}px ${widths[2]}px ${widths[3]}px ${widths[4]}px 20px`;
+  const saveLogo = async (id: string, logoUrl: string) => {
+    await patch(`/admin/mailboxes/${id}`, { logoUrl });
+    refresh();
+  };
   const list = useMemo(() => mailboxes.data ?? [], [mailboxes.data]);
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -121,23 +127,42 @@ export function InboxesPage() {
               ]}
             />
           </div>
-          <Card className="overflow-hidden">
-            <div className={cn(grid, 'hidden h-[38px] border-b border-border bg-surface-2 text-xs font-medium text-faint md:grid')}>
-              <span>Address</span>
-              <span>Type</span>
-              <span>Members</span>
-              <span>Aliases</span>
-              <span className="text-right">Unread</span>
+          <Card className="overflow-x-auto">
+            <div style={{ ['--cols' as string]: gridTemplate }} className={cn(grid, 'hidden h-[38px] border-b border-border bg-surface-2 text-xs font-medium text-faint md:grid')}>
+              {(['Address', 'Type', 'Members', 'Aliases', 'Unread'] as const).map((label, idx) => (
+                <div key={label} className={cn('relative flex h-full items-center select-none', idx === 4 && 'justify-end')}>
+                  <span>{label}</span>
+                  <span
+                    role="separator"
+                    aria-orientation="vertical"
+                    onMouseDown={(e) => startResize(idx, e)}
+                    title="Drag to resize column"
+                    className="absolute -right-2 top-0 bottom-0 w-2 cursor-col-resize hover:bg-primary/30"
+                  />
+                </div>
+              ))}
               <span />
             </div>
             {shown.map((m) => (
-              <button key={m.id} type="button" onClick={() => navigate(`/admin/inboxes/${m.id}`)} className={cn(grid, 'min-h-[58px] w-full border-b border-border py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-surface-2')}>
+              <div
+                key={m.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => navigate(`/admin/inboxes/${m.id}`)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') navigate(`/admin/inboxes/${m.id}`);
+                }}
+                style={{ ['--cols' as string]: gridTemplate }}
+                className={cn(grid, 'min-h-[58px] w-full cursor-pointer border-b border-border py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-surface-2')}
+              >
                 <div className="flex min-w-0 items-center gap-3">
-                  {m.logoUrl ? (
-                    <img src={m.logoUrl} alt="" className="h-8 w-8 shrink-0 rounded-lg border border-border object-cover" />
-                  ) : (
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">{m.kind === 'shared' ? <UsersRound className="h-[15px] w-[15px]" /> : <AtSign className="h-[15px] w-[15px]" />}</span>
-                  )}
+                  <HoverLogoPicker
+                    value={m.logoUrl}
+                    title={`Logo for ${m.address}`}
+                    sizeClass="h-8 w-8"
+                    fallback={<span className="grid h-8 w-8 place-items-center rounded-lg bg-surface-2 text-muted">{m.kind === 'shared' ? <UsersRound className="h-[15px] w-[15px]" /> : <AtSign className="h-[15px] w-[15px]" />}</span>}
+                    onSave={(url) => void saveLogo(m.id, url)}
+                  />
                   <div className="min-w-0 leading-snug">
                     <div className="flex items-center gap-1.5 truncate font-semibold">
                       {m.address}
@@ -158,7 +183,7 @@ export function InboxesPage() {
                 <span className={cn('hidden truncate text-[12.5px] md:block', m.aliases.length ? 'text-muted' : 'text-faint')}>{m.aliases.length ? m.aliases.map((a) => a.address).join(', ') : 'No aliases yet'}</span>
                 <span className={cn('hidden text-right tabular-nums md:block', m.unread ? 'font-semibold' : 'text-faint')}>{num(m.unread)}</span>
                 <ChevronRight className="h-[15px] w-[15px] text-faint" />
-              </button>
+              </div>
             ))}
             {!shown.length && <div className="px-5 py-8 text-center text-[13px] text-muted">No inboxes match.</div>}
           </Card>

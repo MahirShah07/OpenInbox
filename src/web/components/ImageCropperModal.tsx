@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
-import { ImageUp, RotateCw, RotateCcw, ZoomIn, ZoomOut, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
+import { ImageUp, Link2, Pencil, RotateCw, RotateCcw, ZoomIn, ZoomOut, Trash2 } from 'lucide-react';
 import { Button } from './ui/button';
+import { Input } from './ui/form';
 import { Dialog } from './ui/overlay';
 import { cn } from '../lib/utils';
 
@@ -26,6 +27,7 @@ export function ImageCropperModal({
   const [rotation, setRotation] = useState(0);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
+  const [pasteUrl, setPasteUrl] = useState('');
   const [error, setError] = useState('');
   const dragStart = useRef({ x: 0, y: 0, ox: 0, oy: 0 });
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -47,6 +49,7 @@ export function ImageCropperModal({
 
   useEffect(() => {
     if (!open) return;
+    setPasteUrl(initialUrl && !initialUrl.startsWith('data:') ? initialUrl : '');
     if (initialUrl) loadSrc(initialUrl);
     else setImgEl(null);
   }, [open, initialUrl]);
@@ -235,6 +238,33 @@ export function ImageCropperModal({
           <ZoomIn className="h-4 w-4 shrink-0 text-faint" />
         </div>
 
+        <div className="flex w-full items-center gap-2">
+          <div className="relative flex-1">
+            <Link2 className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+            <Input
+              value={pasteUrl}
+              onChange={(e) => setPasteUrl(e.target.value)}
+              placeholder="Or paste image URL (https://...)"
+              className="pl-8 text-xs"
+            />
+          </div>
+          <Button
+            size="sm"
+            disabled={!pasteUrl.trim()}
+            onClick={() => {
+              const u = pasteUrl.trim();
+              if (/^https?:\/\//i.test(u)) {
+                onSave(u);
+                onClose();
+              } else {
+                loadSrc(u);
+              }
+            }}
+          >
+            Use link
+          </Button>
+        </div>
+
         <div className="flex w-full items-center justify-between gap-2">
           <Button size="sm" icon={<ImageUp className="h-3.5 w-3.5" />} onClick={() => fileRef.current?.click()}>
             {imgEl ? 'Change image' : 'Select file'}
@@ -261,5 +291,57 @@ export function ImageCropperModal({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+export function HoverLogoPicker({
+  value,
+  fallback,
+  title = 'Upload or paste image link',
+  shape = 'rounded',
+  sizeClass = 'h-9 w-9',
+  onSave,
+}: {
+  value?: string | null;
+  fallback: ReactNode;
+  title?: string;
+  shape?: 'circle' | 'rounded';
+  sizeClass?: string;
+  onSave: (url: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(true);
+        }}
+        title={title}
+        aria-label={title}
+        className={cn(
+          'group relative grid shrink-0 place-items-center overflow-hidden border border-border bg-surface-2 transition-transform hover:scale-105',
+          shape === 'circle' ? 'rounded-full' : 'rounded-lg',
+          sizeClass,
+        )}
+      >
+        {value ? <img src={value} alt="" className="h-full w-full object-cover" /> : fallback}
+        <span className="absolute inset-0 grid place-items-center bg-black/55 text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+          <Pencil className="h-3.5 w-3.5" />
+        </span>
+      </button>
+      <ImageCropperModal
+        open={open}
+        title={title}
+        shape={shape}
+        initialUrl={value ?? ''}
+        onClose={() => setOpen(false)}
+        onSave={(url) => {
+          onSave(url);
+          setOpen(false);
+        }}
+      />
+    </>
   );
 }

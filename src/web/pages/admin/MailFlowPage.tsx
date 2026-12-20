@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CircleCheck, CircleX, Cloud, OctagonAlert, RefreshCw, RotateCw, Search, Trash2, TriangleAlert, Waypoints } from 'lucide-react';
 import { del, get, post } from '../../lib/api';
 import { bytes, fullDate, timeAgo } from '../../lib/format';
-import { useAction, useInvalidate } from '../../lib/hooks';
+import { useAction, useInvalidate, useResizableColumns } from '../../lib/hooks';
 import { cn } from '../../lib/utils';
 import { Button } from '../../components/ui/button';
 import { Alert, Card, EmptyState, PageHeader, PageSpinner, Tabs, type Tone } from '../../components/ui/misc';
@@ -116,6 +116,8 @@ const matches = (q: string, ...fields: string[]) => !q || fields.some((f) => f?.
 
 function InboundLog({ status, filter }: { status: string; filter: string }) {
   const log = useQuery({ queryKey: ['admin', 'mailflow', status], queryFn: () => get<InboundEntry[]>(`/admin/mailflow${status ? `?status=${status}` : ''}`), refetchInterval: 30_000 });
+  const { widths, startResize } = useResizableColumns('oi.mailflow.cols', [76, 260, 220, 104, 180], 60, 520);
+  const gridTemplate = `${widths[0]}px ${widths[1]}px ${widths[2]}px ${widths[3]}px minmax(${widths[4]}px, 1fr)`;
   const q = filter.trim().toLowerCase();
   const rows = useMemo(() => (log.data ?? []).filter((e) => matches(q, e.from, e.to, e.subject)), [log.data, q]);
   if (log.isLoading) return <PageSpinner />;
@@ -128,16 +130,17 @@ function InboundLog({ status, filter }: { status: string; filter: string }) {
       </Card>
     );
   return (
-    <Card className="overflow-hidden">
-      <div className={cn(grid, 'h-9 border-b border-border bg-surface-2 text-xs font-medium text-faint')}>
-        <span>Time</span>
-        <span>From → To</span>
-        <span className="max-md:hidden">Subject</span>
-        <span>Outcome</span>
-        <span className="max-md:hidden">Reason</span>
+    <Card className="overflow-x-auto">
+      <div style={{ gridTemplateColumns: gridTemplate }} className="grid h-9 items-center gap-3.5 border-b border-border bg-surface-2 px-[18px] text-xs font-medium text-faint max-md:!grid-cols-[64px_minmax(0,1fr)_88px]">
+        {(['Time', 'From → To', 'Subject', 'Outcome', 'Reason'] as const).map((label, idx) => (
+          <div key={label} className={cn('relative flex items-center pr-2 select-none', (idx === 2 || idx === 4) && 'max-md:hidden')}>
+            <span className="truncate">{label}</span>
+            <span onMouseDown={(e) => startResize(idx, e)} title="Drag to resize column" className="absolute top-0 right-0 bottom-0 w-2 cursor-col-resize hover:bg-primary/40" />
+          </div>
+        ))}
       </div>
       {rows.map((e) => (
-        <div key={e.id} className={cn(grid, 'min-h-10 border-b border-border py-1.5 text-[12.5px]')}>
+        <div key={e.id} style={{ gridTemplateColumns: gridTemplate }} className="grid min-h-10 items-center gap-3.5 border-b border-border px-[18px] py-1.5 text-[12.5px] max-md:!grid-cols-[64px_minmax(0,1fr)_88px]">
           <span className="font-mono text-xs text-muted tabular-nums" title={fullDate(e.at)}>
             {clock(e.at)}
           </span>

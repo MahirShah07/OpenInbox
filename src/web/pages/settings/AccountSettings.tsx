@@ -12,7 +12,7 @@ import { Button } from '../../components/ui/button';
 import { Field, Input, PasswordInput, SegmentedControl, Switch } from '../../components/ui/form';
 import { Alert, Avatar, Badge, Card, CardHeader, CopyButton, PageHeader } from '../../components/ui/misc';
 import { Dialog } from '../../components/ui/overlay';
-import { ImageCropperModal } from '../../components/ImageCropperModal';
+import { HoverLogoPicker } from '../../components/ImageCropperModal';
 import { PasswordStrength } from '../../components/PasswordStrength';
 
 // Each section is its own page in the settings sidebar.
@@ -57,21 +57,23 @@ function Profile() {
   const user = useUser();
   const refresh = useRefreshSession();
   const [name, setName] = useState(user?.name ?? '');
-  const [cropOpen, setCropOpen] = useState(false);
   const { run, busy } = useAction();
   return (
     <Card>
       <CardHeader title="Profile" />
       <div className="space-y-4 p-5">
         <div className="flex items-center gap-4">
-          <Avatar name={user?.name ?? ''} address={user?.email ?? ''} logo={user?.avatarUrl} size={56} />
-          <div className="flex flex-col gap-1">
-            <div className="text-[13px] font-medium">Profile photo</div>
-            <div>
-              <Button type="button" size="sm" icon={<ImageUp className="h-3.5 w-3.5" />} loading={busy === 'avatar'} onClick={() => setCropOpen(true)}>
-                {user?.avatarUrl ? 'Change photo' : 'Upload photo'}
-              </Button>
-            </div>
+          <HoverLogoPicker
+            value={user?.avatarUrl}
+            shape="circle"
+            sizeClass="h-14 w-14"
+            title="Profile photo (upload or paste link)"
+            fallback={<Avatar name={user?.name ?? ''} address={user?.email ?? ''} size={56} />}
+            onSave={(url) => run('avatar', () => patch('/account', { avatarUrl: url }).then(refresh), url ? 'Photo updated' : 'Photo removed')}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="text-[14px] font-semibold text-fg">{user?.name || user?.email}</div>
+            <div className="text-xs text-muted">Hover and click your photo to upload, crop, or paste an image link.</div>
           </div>
         </div>
         <Field label="Name">
@@ -86,17 +88,6 @@ function Profile() {
           </Button>
         </div>
       </div>
-      <ImageCropperModal
-        open={cropOpen}
-        title="Crop profile photo"
-        shape="circle"
-        initialUrl={user?.avatarUrl}
-        onClose={() => setCropOpen(false)}
-        onSave={(dataUrl) => {
-          setCropOpen(false);
-          run('avatar', () => patch('/account', { avatarUrl: dataUrl }).then(refresh), dataUrl ? 'Photo updated' : 'Photo removed');
-        }}
-      />
     </Card>
   );
 }

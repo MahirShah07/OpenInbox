@@ -4,17 +4,17 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, AtSign, ChevronRight, CircleCheck, Clock, Copy, Crown, ImageUp, KeyRound, Minus, Search, ShieldCheck, ShieldOff, UserPlus, UsersRound } from 'lucide-react';
 import { del, get, patch, post, put, errorText } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
-import { useAction, useInvalidate } from '../../lib/hooks';
+import { useAction, useInvalidate, useResizableColumns } from '../../lib/hooks';
 import { useUser } from '../../lib/session';
 import { cn, copyText } from '../../lib/utils';
 import type { DomainInfo, MailboxAdmin, UserSummary } from '../../lib/types';
-import { ImageCropperModal } from '../../components/ImageCropperModal';
+import { HoverLogoPicker, ImageCropperModal } from '../../components/ImageCropperModal';
 import { Button } from '../../components/ui/button';
 import { AddressInput, ChoiceCards, Field, Input, SegmentedControl, Select, Switch, Tick } from '../../components/ui/form';
 import { Alert, Avatar, Badge, Card, CardHeader, CopyButton, EmptyState, PageHeader, PageSpinner } from '../../components/ui/misc';
 import { ConfirmDialog, Dialog, useToast } from '../../components/ui/overlay';
 
-const grid = 'grid grid-cols-[minmax(0,1fr)_20px] items-center gap-4 px-5 md:grid-cols-[minmax(0,2.2fr)_90px_minmax(0,1.5fr)_80px_minmax(0,1fr)_20px]';
+const grid = 'grid grid-cols-[minmax(0,1fr)_20px] items-center gap-4 px-5 md:[grid-template-columns:var(--cols)]';
 
 type RoleFilter = 'all' | 'admins' | 'members' | 'disabled';
 
@@ -71,6 +71,12 @@ export function UsersPage() {
   const [filter, setFilter] = useState('');
   const [role, setRole] = useState<RoleFilter>('all');
   const refresh = useRefresh();
+  const { widths, startResize } = useResizableColumns('oi.users.cols', [280, 90, 200, 90, 120], 70, 480);
+  const gridTemplate = `${widths[0]}px ${widths[1]}px ${widths[2]}px ${widths[3]}px ${widths[4]}px 20px`;
+  const saveAvatar = async (id: string, avatarUrl: string) => {
+    await patch(`/admin/users/${id}`, { avatarUrl });
+    refresh();
+  };
   const list = useMemo(() => users.data ?? [], [users.data]);
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -130,19 +136,43 @@ export function UsersPage() {
               ]}
             />
           </div>
-          <Card className="overflow-hidden">
-            <div className={cn(grid, 'hidden h-[38px] border-b border-border bg-surface-2 text-xs font-medium text-faint md:grid')}>
-              <span>Person</span>
-              <span>Role</span>
-              <span>Inboxes</span>
-              <span>Two-factor</span>
-              <span>Last sign-in</span>
+          <Card className="overflow-x-auto">
+            <div style={{ ['--cols' as string]: gridTemplate }} className={cn(grid, 'hidden h-[38px] border-b border-border bg-surface-2 text-xs font-medium text-faint md:grid')}>
+              {(['Person', 'Role', 'Inboxes', 'Two-factor', 'Last sign-in'] as const).map((label, idx) => (
+                <div key={label} className="relative flex h-full items-center select-none">
+                  <span>{label}</span>
+                  <span
+                    role="separator"
+                    aria-orientation="vertical"
+                    onMouseDown={(e) => startResize(idx, e)}
+                    title="Drag to resize column"
+                    className="absolute -right-2 top-0 bottom-0 w-2 cursor-col-resize hover:bg-primary/30"
+                  />
+                </div>
+              ))}
               <span />
             </div>
             {shown.map((u) => (
-              <button key={u.id} type="button" onClick={() => navigate(`/admin/users/${u.id}`)} className={cn(grid, 'min-h-[58px] w-full border-b border-border py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-surface-2')}>
+              <div
+                key={u.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => navigate(`/admin/users/${u.id}`)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') navigate(`/admin/users/${u.id}`);
+                }}
+                style={{ ['--cols' as string]: gridTemplate }}
+                className={cn(grid, 'min-h-[58px] w-full cursor-pointer border-b border-border py-2 text-left text-[13px] transition-colors last:border-b-0 hover:bg-surface-2')}
+              >
                 <div className="flex min-w-0 items-center gap-3">
-                  <Avatar name={u.name} address={u.email} logo={u.avatarUrl} size={32} />
+                  <HoverLogoPicker
+                    value={u.avatarUrl}
+                    title={`Avatar for ${u.name || u.email}`}
+                    shape="circle"
+                    sizeClass="h-8 w-8"
+                    fallback={<Avatar name={u.name} address={u.email} size={32} />}
+                    onSave={(url) => void saveAvatar(u.id, url)}
+                  />
                   <div className="min-w-0 leading-snug">
                     <div className="flex items-center gap-1.5 truncate font-semibold">
                       <span className="truncate">{u.name || u.email}</span>
@@ -174,7 +204,7 @@ export function UsersPage() {
                 </span>
                 <span className="hidden truncate text-[12.5px] text-muted md:block">{lastSignIn(u)}</span>
                 <ChevronRight className="h-[15px] w-[15px] text-faint" />
-              </button>
+              </div>
             ))}
             {!shown.length && <div className="px-5 py-8 text-center text-[13px] text-muted">No users match.</div>}
           </Card>
