@@ -181,9 +181,30 @@ admin.delete('/mailboxes/:id', async (c) => {
   if (c.req.query('confirm') !== m.address) throw badRequest(`Type the address (${m.address}) to confirm deleting the mailbox and all its mail.`);
   const raws = await deleteMailbox(c.env.DB, id);
   await syncCfAddressRule(c, m.address, 'remove');
-  await deleteBlobs(c.env, await settingsOf(c), [...raws.d1.map((k) => ({ raw_key: k, raw_store: 'd1' as const })), ...raws.r2.map((k) => ({ raw_key: k, raw_store: 'r2' as const }))]);
-  await audit(c.env.DB, { userId: currentUser(c).id, action: 'mailbox.deleted', target: m.address, ip: clientIp(c) });
-  return c.json({ ok: true });
+  // Remove from Microsoft 365 Shared Mailboxes / aliases if M365 is connected.
+  try {
+    const m365Row = await first<{ config: string }>(c.env.DB, "SELECT config FROM providers WHERE type = 'microsoft365' AND status != 'disabled' LIMIT 1");
+    if (m365Row) {
+      const { decryptJson } = await import('../lib/crypto');
+      const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string }>(c.env, m365Row.config);
+      const apiUrl = (m365Cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
+      await fetch(`${apiUrl}/api/mailbox/remove-shared`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${m365Cfg.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}`,
+        },
+        body: JSON.stringify({ address: m.address }),
+      });
+    }
+  } catch {
+    // Best-effort M365 cleanup
+  }
+  if (!raws.archivedOnly) {
+    await deleteBlobs(c.env, await settingsOf(c), [...raws.d1.map((k) => ({ raw_key: k, raw_store: 'd1' as const })), ...raws.r2.map((k) => ({ raw_key: k, raw_store: 'r2' as const }))]);
+  }
+  await audit(c.env.DB, { userId: currentUser(c).id, action: raws.archivedOnly ? 'mailbox.archived' : 'mailbox.deleted', target: m.address, ip: clientIp(c) });
+  return c.json({ ok: true, archivedOnly: raws.archivedOnly });
 });
 
 admin.post('/mailboxes/:id/aliases', async (c) => {

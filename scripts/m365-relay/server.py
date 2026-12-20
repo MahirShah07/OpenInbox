@@ -552,6 +552,33 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send_json(502, {"ok": False, "address": addr, "error": str(e)})
 
+        if self.path == "/api/mailbox/remove-shared":
+            addr = (body.get("address") or "").strip().lower()
+            if not addr:
+                return self._send_json(400, {"error": "address required"})
+            removed = []
+            try:
+                rows = exo_invoke("Get-Mailbox", {"Identity": addr})
+                if rows and str(rows[0].get("RecipientTypeDetails", "")).lower() == "sharedmailbox":
+                    exo_invoke("Remove-Mailbox", {"Identity": addr, "Confirm": False})
+                    removed.append("shared-mailbox")
+            except Exception:
+                pass
+            try:
+                target = DEFAULT_SENDER.strip()
+                if target:
+                    rows = exo_invoke("Get-Mailbox", {"Identity": target})
+                    if rows:
+                        addrs = list(rows[0].get("EmailAddresses") or [])
+                        filtered = [e for e in addrs if e.lower() != f"smtp:{addr}"]
+                        if len(filtered) != len(addrs):
+                            exo_invoke("Set-Mailbox", {"Identity": target, "EmailAddresses": filtered})
+                            removed.append("alias")
+            except Exception:
+                pass
+            _exo_alias_cache.discard(addr)
+            return self._send_json(200, {"ok": True, "address": addr, "removed": removed})
+
         return self._send_json(404, {"error": "Not found"})
 
     def log_message(self, format, *args):

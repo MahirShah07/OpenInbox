@@ -207,18 +207,26 @@ export function mailboxSettings(m: MailboxRow) {
   };
 }
 
-// Deletes the mailbox and all its mail. Returns raw blob keys to remove from storage.
-export async function deleteMailbox(db: D1Database, id: number): Promise<{ d1: string[]; r2: string[] }> {
-  await getMailbox(db, id);
-  const raws = await all<{ raw_key: string; raw_store: string }>(db, 'SELECT raw_key, raw_store FROM messages WHERE mailbox_id = ? AND raw_key IS NOT NULL', id);
-  // Delete in steps so a mailbox with many messages doesn't hit statement limits.
+// Archives all threads and marks the mailbox unusable (kept with its owner), or purges if already archived.
+export async function deleteMailbox(db: D1Database, id: number): Promise<{ d1: string[]; r2: string[]; archivedOnly: boolean }> {
+  const m = await getMailbox(db, id) as MailboxRow & { archived_at?: number | null };
   await run(db, 'UPDATE domains SET catch_all_mailbox_id = NULL WHERE catch_all_mailbox_id = ?', id);
+  if (!m.archived_at) {
+    const now = Date.now();
+    await run(db, "UPDATE threads SET folder = 'archive' WHERE mailbox_id = ? AND folder != 'archive'", id);
+    await run(db, 'DELETE FROM addresses WHERE mailbox_id = ?', id);
+    await run(db, 'UPDATE mailbox_members SET can_send = 0 WHERE mailbox_id = ?', id);
+    await run(db, 'UPDATE mailboxes SET archived_at = ?, state = state + 1 WHERE id = ?', now, id);
+    return { d1: [], r2: [], archivedOnly: true };
+  }
+  const raws = await all<{ raw_key: string; raw_store: string }>(db, 'SELECT raw_key, raw_store FROM messages WHERE mailbox_id = ? AND raw_key IS NOT NULL', id);
   await run(db, 'DELETE FROM messages WHERE mailbox_id = ?', id);
   await run(db, 'DELETE FROM threads WHERE mailbox_id = ?', id);
   await run(db, 'DELETE FROM mailboxes WHERE id = ?', id);
   return {
     d1: raws.filter((r) => r.raw_store === 'd1').map((r) => r.raw_key),
     r2: raws.filter((r) => r.raw_store === 'r2').map((r) => r.raw_key),
+    archivedOnly: false,
   };
 }
 
