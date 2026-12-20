@@ -9,6 +9,7 @@ import email
 import json
 import os
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -531,23 +532,36 @@ class RelayHttpHandler(BaseHTTPRequestHandler):
             addr = (body.get("address") or "").strip().lower()
             forward_to = (body.get("forwardTo") or "").strip().lower()
             keep_copy = bool(body.get("keepCopy", True))
+            display_name = body.get("displayName") or None
             if not addr or not forward_to:
                 return self._send_json(400, {"error": "address and forwardTo required"})
             try:
+                ensure_alias_exo(addr, DEFAULT_SENDER, display_name)
                 fwd_domain = forward_to.split("@", 1)[1] if "@" in forward_to else ""
                 if fwd_domain:
                     try:
                         exo_invoke("Set-AcceptedDomain", {"Identity": fwd_domain, "DomainType": "InternalRelay"})
                     except Exception:
                         pass
-                res = exo_invoke(
-                    "Set-Mailbox",
-                    {
-                        "Identity": addr,
-                        "ForwardingSmtpAddress": f"smtp:{forward_to}",
-                        "DeliverToMailboxAndForward": keep_copy,
-                    },
-                )
+                res = None
+                last_err = None
+                for attempt in range(4):
+                    try:
+                        res = exo_invoke(
+                            "Set-Mailbox",
+                            {
+                                "Identity": addr,
+                                "ForwardingSmtpAddress": f"smtp:{forward_to}",
+                                "DeliverToMailboxAndForward": keep_copy,
+                            },
+                        )
+                        last_err = None
+                        break
+                    except Exception as ex:
+                        last_err = ex
+                        time.sleep(3)
+                if last_err is not None:
+                    raise last_err
                 return self._send_json(200, {"ok": True, "address": addr, "forwardTo": forward_to, "keepCopy": keep_copy, "exo": res})
             except Exception as e:
                 return self._send_json(502, {"ok": False, "address": addr, "error": str(e)})

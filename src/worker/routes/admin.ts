@@ -160,7 +160,7 @@ admin.post('/mailboxes', async (c) => {
   const id = await createMailbox(c.env.DB, input);
   const m = await getMailbox(c.env.DB, id);
   await syncCfAddressRule(c, m.address, 'ensure');
-  // Pre-provision M365 Shared Mailbox in the background so it is ready to send immediately.
+  // Pre-provision M365 Shared Mailbox and single-email forwarding in the background.
   c.executionCtx.waitUntil(
     (async () => {
       try {
@@ -169,14 +169,24 @@ admin.post('/mailboxes', async (c) => {
         const { decryptJson } = await import('../lib/crypto');
         const m365Cfg = await decryptJson<{ automationApiUrl?: string; automationApiKey?: string; defaultSender?: string }>(c.env, m365Row.config);
         const apiUrl = (m365Cfg.automationApiUrl || 'https://backend.mail.mahirshah.dev').replace(/\/$/, '');
+        const authHdr = `Bearer ${m365Cfg.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}`;
         await fetch(`${apiUrl}/api/mailbox/ensure-alias`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${m365Cfg.automationApiKey || 'oi_relay_9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c'}`,
-          },
+          headers: { 'Content-Type': 'application/json', Authorization: authHdr },
           body: JSON.stringify({ address: m.address, displayName: m.display_name || m.address.split('@')[0], mailbox: m365Cfg.defaultSender || '' }),
         });
+        const dom = await first<{ status: string; name: string }>(c.env.DB, 'SELECT status, name FROM domains WHERE id = ?', m.domain_id);
+        if (dom && dom.status !== 'active') {
+          const settings = await loadSettings(c.env.DB);
+          const appHost = settings.appUrl ? new URL(settings.appUrl).hostname.replace(/^mail\./, '') : 'mahirshah.dev';
+          const local = m.address.split('@')[0];
+          const forwardTarget = `fwd+${local}--${dom.name}@${appHost}`;
+          await fetch(`${apiUrl}/api/mailbox/setup-forward`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: authHdr },
+            body: JSON.stringify({ address: m.address, forwardTo: forwardTarget, keepCopy: true, displayName: m.display_name || local }),
+          });
+        }
       } catch {
         // Best-effort pre-provisioning
       }
