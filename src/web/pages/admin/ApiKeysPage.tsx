@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ImageUp, KeyRound, Pencil, Plus, Server, Trash2 } from 'lucide-react';
+import { ImageUp, KeyRound, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react';
 import { del, get, patch, post, errorText } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import { useAction, useInvalidate } from '../../lib/hooks';
@@ -105,7 +105,7 @@ export function ApiKeysPage() {
         </Card>
       ) : (
         <Card className="overflow-hidden">
-          <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.6fr)_130px_110px_76px] items-center gap-4 border-b border-border bg-surface-2 px-5 h-[38px] text-xs font-medium text-faint md:grid">
+          <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.6fr)_130px_110px_108px] items-center gap-4 border-b border-border bg-surface-2 px-5 h-[38px] text-xs font-medium text-faint md:grid">
             <span>Name &amp; Logo</span>
             <span>Sender email</span>
             <span>Token</span>
@@ -113,10 +113,10 @@ export function ApiKeysPage() {
             <span />
           </div>
           {list.map((k) => (
-            <div key={k.id} className="grid grid-cols-[minmax(0,1fr)_76px] items-center gap-4 border-b border-border px-5 py-3 text-[13px] last:border-b-0 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.6fr)_130px_110px_76px]">
+            <div key={k.id} className="grid grid-cols-[minmax(0,1fr)_108px] items-center gap-4 border-b border-border px-5 py-3 text-[13px] last:border-b-0 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.6fr)_130px_110px_108px]">
               <div className="flex min-w-0 items-center gap-3">
                 {k.logoUrl ? (
-                  <img src={k.logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border object-cover" />
+                  <img src={k.logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-border bg-white object-cover" />
                 ) : (
                   <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted">
                     <KeyRound className="h-4 w-4" />
@@ -133,6 +133,22 @@ export function ApiKeysPage() {
               <div className="hidden font-mono text-xs text-faint md:block">{k.tokenPrefix}…</div>
               <div className="hidden text-xs text-faint md:block">{k.lastUsedAt ? timeAgo(k.lastUsedAt) : 'Never'}</div>
               <div className="flex items-center justify-end gap-1">
+                <IconButton
+                  label="Regenerate key"
+                  icon={<RefreshCw />}
+                  className="h-8 w-8 text-muted hover:text-fg [&>svg]:h-3.5 [&>svg]:w-3.5"
+                  onClick={() =>
+                    run(
+                      'regen',
+                      () =>
+                        post<CreatedToken>(`/admin/api-keys/${k.id}/regenerate`).then((res) => {
+                          setCreated(res);
+                          invalidate(['admin', 'api-keys']);
+                        }),
+                      'New API key generated',
+                    )
+                  }
+                />
                 <IconButton
                   label="Edit key"
                   icon={<Pencil />}

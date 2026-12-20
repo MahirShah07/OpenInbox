@@ -1204,6 +1204,33 @@ admin.patch('/api-keys/:id', async (c) => {
   return c.json({ ok: true, id, name, fromAddress, fromName, logoUrl });
 });
 
+admin.post('/api-keys/:id/regenerate', async (c) => {
+  const id = intParam(c, 'id');
+  const existing = await first<{ id: number; name: string; from_address: string; from_name: string; logo_url?: string }>(
+    c.env.DB,
+    'SELECT id, name, from_address, from_name, logo_url FROM api_tokens WHERE id = ?',
+    id,
+  );
+  if (!existing) throw notFound('API key not found.');
+  const { randomToken, sha256Hex } = await import('../lib/crypto');
+  const rawToken = `oi_tok_${randomToken(24)}`;
+  const tokenHash = await sha256Hex(rawToken);
+  const tokenPrefix = rawToken.slice(0, 14);
+  await run(c.env.DB, 'UPDATE api_tokens SET token_prefix = ?, token_hash = ? WHERE id = ?', tokenPrefix, tokenHash, id);
+  await audit(c.env.DB, { userId: currentUser(c).id, action: 'api_key.regenerated', target: `${existing.name} (${existing.from_address})`, ip: clientIp(c) });
+  return c.json({
+    id: existing.id,
+    name: existing.name,
+    fromAddress: existing.from_address,
+    fromName: existing.from_name,
+    logoUrl: existing.logo_url ?? '',
+    token: rawToken,
+    tokenPrefix,
+    createdAt: Date.now(),
+    lastUsedAt: null,
+  });
+});
+
 admin.delete('/api-keys/:id', async (c) => {
   const id = intParam(c, 'id');
   await run(c.env.DB, 'DELETE FROM api_tokens WHERE id = ?', id);
